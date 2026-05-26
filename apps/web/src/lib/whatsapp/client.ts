@@ -104,24 +104,27 @@ export type ReceiptEventPayload = Record<string, unknown>;
 export type PairSuccessEventPayload = Record<string, unknown>;
 export type PairErrorEventPayload = Record<string, unknown>;
 
+// Plugin command prefix — all commands live inside the "whatsapp" plugin.
+const CMD = (name: string) => `plugin:whatsapp|${name}`;
+
 // ---- Account lifecycle commands ----------------------------------------
 
 export function listAccounts(): Promise<AccountDto[]> {
-  return invoke<AccountDto[]>("wa_list_accounts");
+  return invoke<AccountDto[]>(CMD("wa_list_accounts"));
 }
 
 export function addAccount(label: string): Promise<number> {
-  return invoke<number>("wa_add_account", { label });
+  return invoke<number>(CMD("wa_add_account"), { label });
 }
 
 export function removeAccount(deviceId: number): Promise<void> {
-  return invoke<void>("wa_remove_account", { deviceId });
+  return invoke<void>(CMD("wa_remove_account"), { deviceId });
 }
 
 // ---- Per-account commands -----------------------------------------------
 
 export function status(deviceId: number): Promise<StatusDto> {
-  return invoke<StatusDto>("wa_status", { deviceId });
+  return invoke<StatusDto>(CMD("wa_status"), { deviceId });
 }
 
 export function requestPairCode(
@@ -129,7 +132,7 @@ export function requestPairCode(
   phoneNumber: string,
   customCode?: string,
 ): Promise<string> {
-  return invoke<string>("wa_request_pair_code", {
+  return invoke<string>(CMD("wa_request_pair_code"), {
     deviceId,
     phoneNumber,
     customCode: customCode ?? null,
@@ -141,7 +144,11 @@ export function sendText(
   chatJid: string,
   text: string,
 ): Promise<SentDto> {
-  return invoke<SentDto>("wa_send_text_message", { deviceId, chatJid, text });
+  return invoke<SentDto>(CMD("wa_send_text_message"), {
+    deviceId,
+    chatJid,
+    text,
+  });
 }
 
 export function markRead(
@@ -150,7 +157,7 @@ export function markRead(
   messageIds: string[],
   senderJid?: string,
 ): Promise<void> {
-  return invoke<void>("wa_mark_read", {
+  return invoke<void>(CMD("wa_mark_read"), {
     deviceId,
     chatJid,
     senderJid: senderJid ?? null,
@@ -159,11 +166,11 @@ export function markRead(
 }
 
 export function setPresence(deviceId: number, online: boolean): Promise<void> {
-  return invoke<void>("wa_set_presence", { deviceId, online });
+  return invoke<void>(CMD("wa_set_presence"), { deviceId, online });
 }
 
 export function disconnect(deviceId: number): Promise<void> {
-  return invoke<void>("wa_disconnect", { deviceId });
+  return invoke<void>(CMD("wa_disconnect"), { deviceId });
 }
 
 // ---- Per-device event subscriptions ------------------------------------
