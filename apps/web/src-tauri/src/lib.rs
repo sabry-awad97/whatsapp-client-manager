@@ -11,6 +11,7 @@ pub fn run() {
                 .level_for("Client/Keepalive", log::LevelFilter::Debug)
                 .build(),
         )
+        .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_whatsapp::init())
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

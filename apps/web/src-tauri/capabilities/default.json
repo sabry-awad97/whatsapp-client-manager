@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "enables the default permissions",
   "windows": ["main"],
-  "permissions": ["core:default", "whatsapp:default"]
+  "permissions": ["core:default", "shell:allow-open", "whatsapp:default"]
 }

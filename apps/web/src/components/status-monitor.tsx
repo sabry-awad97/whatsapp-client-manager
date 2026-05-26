@@ -19,7 +19,7 @@ export type ClientStatus =
   | "idle";
 
 export interface ClientStatusItem {
-  id: string;
+  id: number;
   name: string;
   phoneNumber?: string;
   status: ClientStatus;
