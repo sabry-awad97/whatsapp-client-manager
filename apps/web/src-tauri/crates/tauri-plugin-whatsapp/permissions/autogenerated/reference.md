@@ -249,7 +249,7 @@ Denies the wa_status command without any pre-configured scope.
 </td>
 <td>
 
-Default permissions for tauri-plugin-whatsapp
+Allows all whatsapp plugin commands.
 
 </td>
 </tr>

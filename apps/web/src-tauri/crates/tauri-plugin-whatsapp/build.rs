@@ -1,4 +1,3 @@
-// Required by tauri-plugin to generate capability glue code.
 fn main() {
     tauri_plugin::Builder::new(&[
         "wa_list_accounts",
