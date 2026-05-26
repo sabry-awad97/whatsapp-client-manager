@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Manager};
 use wa_rs::bot::Bot;
 use wa_rs_sqlite_storage::SqliteStore;
 use wa_rs_tokio_transport::TokioWebSocketTransportFactory;
@@ -13,7 +13,7 @@ use crate::{error::Error, events, state::WhatsAppState};
 
 // ---- Path helpers --------------------------------------------------------
 
-pub fn app_local_data<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, Error> {
+pub fn app_local_data(app: &AppHandle<tauri::Wry>) -> Result<PathBuf, Error> {
     let dir = app
         .path()
         .app_local_data_dir()
@@ -23,12 +23,12 @@ pub fn app_local_data<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, Error> 
 }
 
 /// Shared SQLite file for all accounts.
-pub fn db_path<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, Error> {
+pub fn db_path(app: &AppHandle<tauri::Wry>) -> Result<PathBuf, Error> {
     Ok(app_local_data(app)?.join("whatsapp.db"))
 }
 
 /// Account registry JSON file.
-pub fn registry_path<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, Error> {
+pub fn registry_path(app: &AppHandle<tauri::Wry>) -> Result<PathBuf, Error> {
     Ok(app_local_data(app)?.join("accounts.json"))
 }
 
@@ -38,8 +38,8 @@ pub fn registry_path<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, Error> {
 /// [`WhatsAppState`], and start the run loop on Tauri's Tokio runtime.
 ///
 /// `device_id` is `i32` to match `SqliteStore::new_for_device` exactly.
-pub async fn spawn_bot<R: Runtime + 'static>(
-    app: AppHandle<R>,
+pub async fn spawn_bot(
+    app: AppHandle<tauri::Wry>,
     db_path: PathBuf,
     device_id: i32,
 ) -> Result<(), Error> {
@@ -59,7 +59,9 @@ pub async fn spawn_bot<R: Runtime + 'static>(
         .skip_history_sync()
         .on_event(move |event, _client| {
             let app = app_ev.clone();
-            async move { events::dispatch(&app, device_id, event); }
+            async move {
+                events::dispatch(&app, device_id, event);
+            }
         })
         .build()
         .await?;

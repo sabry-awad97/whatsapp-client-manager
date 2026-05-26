@@ -53,12 +53,16 @@ pub use state::WhatsAppState;
 
 use tauri::{
     plugin::{Builder as PluginBuilder, TauriPlugin},
-    Manager, Runtime,
+    Manager,
 };
 
 /// Initialise the plugin. Call `.plugin(tauri_plugin_whatsapp::init())` in
 /// your `tauri::Builder` chain.
-pub fn init<R: Runtime>() -> TauriPlugin<R> {
+///
+/// Uses the concrete `tauri::Wry` runtime — the same runtime Tauri desktop
+/// apps use. `tauri::generate_handler!` is not runtime-generic, so the
+/// plugin cannot be generic over `R: Runtime` either.
+pub fn init() -> TauriPlugin<tauri::Wry> {
     PluginBuilder::new("whatsapp")
         .invoke_handler(tauri::generate_handler![
             commands::wa_list_accounts,
@@ -80,15 +84,24 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             tauri::async_runtime::spawn(async move {
                 let db = match runtime::db_path(&handle) {
                     Ok(p) => p,
-                    Err(e) => { log::error!("whatsapp plugin: db_path: {e}"); return; }
+                    Err(e) => {
+                        log::error!("whatsapp plugin: db_path: {e}");
+                        return;
+                    }
                 };
                 let reg = match runtime::registry_path(&handle) {
                     Ok(p) => p,
-                    Err(e) => { log::error!("whatsapp plugin: registry_path: {e}"); return; }
+                    Err(e) => {
+                        log::error!("whatsapp plugin: registry_path: {e}");
+                        return;
+                    }
                 };
                 let entries = match registry::load(&reg) {
                     Ok(e) => e,
-                    Err(e) => { log::error!("whatsapp plugin: load registry: {e}"); return; }
+                    Err(e) => {
+                        log::error!("whatsapp plugin: load registry: {e}");
+                        return;
+                    }
                 };
                 if entries.is_empty() {
                     log::info!("whatsapp plugin: no saved accounts");
@@ -112,7 +125,10 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             if let tauri::RunEvent::Exit = event {
                 let clients = app.state::<WhatsAppState>().all_clients();
                 if !clients.is_empty() {
-                    log::info!("whatsapp plugin: disconnecting {} account(s)", clients.len());
+                    log::info!(
+                        "whatsapp plugin: disconnecting {} account(s)",
+                        clients.len()
+                    );
                     tauri::async_runtime::block_on(async move {
                         for client in clients {
                             client.disconnect().await;

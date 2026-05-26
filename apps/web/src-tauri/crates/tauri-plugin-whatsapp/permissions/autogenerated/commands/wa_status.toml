@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-wa-status"
+description = "Enables the wa_status command without any pre-configured scope."
+commands.allow = ["wa_status"]
+
+[[permission]]
+identifier = "deny-wa-status"
+description = "Denies the wa_status command without any pre-configured scope."
+commands.deny = ["wa_status"]
