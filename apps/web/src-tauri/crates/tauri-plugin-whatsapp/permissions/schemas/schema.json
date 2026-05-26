@@ -403,10 +403,10 @@
           "markdownDescription": "Denies the wa_status command without any pre-configured scope."
         },
         {
-          "description": "Allows all whatsapp plugin commands.",
+          "description": "Allows all whatsapp plugin commands.\n#### This default permission set includes:\n\n- `allow-wa-list-accounts`\n- `allow-wa-add-account`\n- `allow-wa-remove-account`\n- `allow-wa-status`\n- `allow-wa-request-pair-code`\n- `allow-wa-send-text-message`\n- `allow-wa-mark-read`\n- `allow-wa-set-presence`\n- `allow-wa-disconnect`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Allows all whatsapp plugin commands."
+          "markdownDescription": "Allows all whatsapp plugin commands.\n#### This default permission set includes:\n\n- `allow-wa-list-accounts`\n- `allow-wa-add-account`\n- `allow-wa-remove-account`\n- `allow-wa-status`\n- `allow-wa-request-pair-code`\n- `allow-wa-send-text-message`\n- `allow-wa-mark-read`\n- `allow-wa-set-presence`\n- `allow-wa-disconnect`"
         }
       ]
     }

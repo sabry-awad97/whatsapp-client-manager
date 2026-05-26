@@ -1,3 +1,19 @@
+## Default Permission
+
+Allows all whatsapp plugin commands.
+
+#### This default permission set includes the following:
+
+- `allow-wa-list-accounts`
+- `allow-wa-add-account`
+- `allow-wa-remove-account`
+- `allow-wa-status`
+- `allow-wa-request-pair-code`
+- `allow-wa-send-text-message`
+- `allow-wa-mark-read`
+- `allow-wa-set-presence`
+- `allow-wa-disconnect`
+
 ## Permission Table
 
 <table>
@@ -237,19 +253,6 @@ Enables the wa_status command without any pre-configured scope.
 <td>
 
 Denies the wa_status command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`whatsapp:default`
-
-</td>
-<td>
-
-Allows all whatsapp plugin commands.
 
 </td>
 </tr>

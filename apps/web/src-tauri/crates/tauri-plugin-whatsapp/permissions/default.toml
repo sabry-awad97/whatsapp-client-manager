@@ -1,14 +1,13 @@
-[[permission]]
-identifier = "default"
+[default]
 description = "Allows all whatsapp plugin commands."
-commands.allow = [
-    "wa_list_accounts",
-    "wa_add_account",
-    "wa_remove_account",
-    "wa_status",
-    "wa_request_pair_code",
-    "wa_send_text_message",
-    "wa_mark_read",
-    "wa_set_presence",
-    "wa_disconnect",
+permissions = [
+    "allow-wa-list-accounts",
+    "allow-wa-add-account",
+    "allow-wa-remove-account",
+    "allow-wa-status",
+    "allow-wa-request-pair-code",
+    "allow-wa-send-text-message",
+    "allow-wa-mark-read",
+    "allow-wa-set-presence",
+    "allow-wa-disconnect",
 ]

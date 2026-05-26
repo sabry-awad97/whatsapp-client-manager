@@ -23,11 +23,27 @@ pub fn app_local_data(app: &AppHandle<tauri::Wry>) -> Result<PathBuf, Error> {
 }
 
 /// Shared SQLite file for all accounts.
+///
+/// # Platform-specific paths
+///
+/// - **Windows**: `C:\Users\{username}\AppData\Local\com.tauri.dev\whatsapp.db`
+/// - **macOS**: `~/Library/Application Support/com.tauri.dev/whatsapp.db`
+/// - **Linux**: `~/.local/share/com.tauri.dev/whatsapp.db`
+///
+/// The actual path depends on the app identifier configured in `tauri.conf.json`.
 pub fn db_path(app: &AppHandle<tauri::Wry>) -> Result<PathBuf, Error> {
     Ok(app_local_data(app)?.join("whatsapp.db"))
 }
 
 /// Account registry JSON file.
+///
+/// # Platform-specific paths
+///
+/// - **Windows**: `C:\Users\{username}\AppData\Local\com.tauri.dev\accounts.json`
+/// - **macOS**: `~/Library/Application Support/com.tauri.dev/accounts.json`
+/// - **Linux**: `~/.local/share/com.tauri.dev/accounts.json`
+///
+/// The actual path depends on the app identifier configured in `tauri.conf.json`.
 pub fn registry_path(app: &AppHandle<tauri::Wry>) -> Result<PathBuf, Error> {
     Ok(app_local_data(app)?.join("accounts.json"))
 }

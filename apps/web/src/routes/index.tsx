@@ -9,7 +9,11 @@ import { useActivities } from "@/hooks/use-activities";
 import { useClients } from "@/hooks/use-clients";
 import { useMetrics } from "@/hooks/use-metrics";
 import { usePerformanceSparklines } from "@/hooks/use-performance-sparklines";
-import { useAddAccount, useWaAccounts } from "@/hooks/use-whatsapp-state";
+import {
+  useAddAccount,
+  useRemoveAccount,
+  useWaAccounts,
+} from "@/hooks/use-whatsapp-state";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   CheckCircle2,
@@ -87,6 +91,7 @@ export const Route = createFileRoute("/")({
 function HomeComponent() {
   const [pairingOpen, setPairingOpen] = useState(false);
   const [pairingDeviceId, setPairingDeviceId] = useState<number | null>(null);
+  const [pairingSucceeded, setPairingSucceeded] = useState(false);
 
   const {
     data: accounts,
@@ -95,6 +100,7 @@ function HomeComponent() {
   } = useWaAccounts();
 
   const addAccount = useAddAccount();
+  const removeAccount = useRemoveAccount();
 
   // Auto-open pairing dialog if there are no accounts yet.
   useEffect(() => {
@@ -107,7 +113,35 @@ function HomeComponent() {
   async function handleAddAccount() {
     const deviceId = await addAccount.mutateAsync("New Account");
     setPairingDeviceId(deviceId);
+    setPairingSucceeded(false); // Reset success flag
     setPairingOpen(true);
+  }
+
+  // Handle dialog close - cleanup unpaired accounts
+  async function handlePairingOpenChange(open: boolean) {
+    setPairingOpen(open);
+
+    // If dialog is closing and pairing didn't succeed, remove the account
+    if (!open && pairingDeviceId !== null && !pairingSucceeded) {
+      try {
+        await removeAccount.mutateAsync(pairingDeviceId);
+      } catch (error) {
+        console.error("Failed to cleanup unpaired account:", error);
+      }
+    }
+
+    // Reset state when dialog closes
+    if (!open) {
+      setPairingDeviceId(null);
+      setPairingSucceeded(false);
+    }
+  }
+
+  // Handle successful pairing
+  function handlePairingSuccess() {
+    setPairingSucceeded(true);
+    refetchAccounts();
+    refetchClients();
   }
 
   const {
@@ -225,12 +259,9 @@ function HomeComponent() {
       {/* Pairing dialog */}
       <PairingDialog
         open={pairingOpen}
-        onOpenChange={setPairingOpen}
+        onOpenChange={handlePairingOpenChange}
         deviceId={pairingDeviceId}
-        onSuccess={() => {
-          refetchAccounts();
-          refetchClients();
-        }}
+        onSuccess={handlePairingSuccess}
       />
 
       {/* Toolbar */}
