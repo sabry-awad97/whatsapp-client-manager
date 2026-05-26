@@ -13,6 +13,8 @@ Allows all whatsapp plugin commands.
 - `allow-wa-mark-read`
 - `allow-wa-set-presence`
 - `allow-wa-disconnect`
+- `allow-wa-get-db-path`
+- `allow-wa-get-registry-path`
 
 ## Permission Table
 
@@ -71,6 +73,58 @@ Enables the wa_disconnect command without any pre-configured scope.
 <td>
 
 Denies the wa_disconnect command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`whatsapp:allow-wa-get-db-path`
+
+</td>
+<td>
+
+Enables the wa_get_db_path command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`whatsapp:deny-wa-get-db-path`
+
+</td>
+<td>
+
+Denies the wa_get_db_path command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`whatsapp:allow-wa-get-registry-path`
+
+</td>
+<td>
+
+Enables the wa_get_registry_path command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`whatsapp:deny-wa-get-registry-path`
+
+</td>
+<td>
+
+Denies the wa_get_registry_path command without any pre-configured scope.
 
 </td>
 </tr>

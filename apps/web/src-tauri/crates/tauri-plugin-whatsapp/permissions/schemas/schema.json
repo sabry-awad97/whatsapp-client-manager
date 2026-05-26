@@ -319,6 +319,30 @@
           "markdownDescription": "Denies the wa_disconnect command without any pre-configured scope."
         },
         {
+          "description": "Enables the wa_get_db_path command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-wa-get-db-path",
+          "markdownDescription": "Enables the wa_get_db_path command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the wa_get_db_path command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-wa-get-db-path",
+          "markdownDescription": "Denies the wa_get_db_path command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the wa_get_registry_path command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-wa-get-registry-path",
+          "markdownDescription": "Enables the wa_get_registry_path command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the wa_get_registry_path command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-wa-get-registry-path",
+          "markdownDescription": "Denies the wa_get_registry_path command without any pre-configured scope."
+        },
+        {
           "description": "Enables the wa_list_accounts command without any pre-configured scope.",
           "type": "string",
           "const": "allow-wa-list-accounts",
@@ -403,10 +427,10 @@
           "markdownDescription": "Denies the wa_status command without any pre-configured scope."
         },
         {
-          "description": "Allows all whatsapp plugin commands.\n#### This default permission set includes:\n\n- `allow-wa-list-accounts`\n- `allow-wa-add-account`\n- `allow-wa-remove-account`\n- `allow-wa-status`\n- `allow-wa-request-pair-code`\n- `allow-wa-send-text-message`\n- `allow-wa-mark-read`\n- `allow-wa-set-presence`\n- `allow-wa-disconnect`",
+          "description": "Allows all whatsapp plugin commands.\n#### This default permission set includes:\n\n- `allow-wa-list-accounts`\n- `allow-wa-add-account`\n- `allow-wa-remove-account`\n- `allow-wa-status`\n- `allow-wa-request-pair-code`\n- `allow-wa-send-text-message`\n- `allow-wa-mark-read`\n- `allow-wa-set-presence`\n- `allow-wa-disconnect`\n- `allow-wa-get-db-path`\n- `allow-wa-get-registry-path`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Allows all whatsapp plugin commands.\n#### This default permission set includes:\n\n- `allow-wa-list-accounts`\n- `allow-wa-add-account`\n- `allow-wa-remove-account`\n- `allow-wa-status`\n- `allow-wa-request-pair-code`\n- `allow-wa-send-text-message`\n- `allow-wa-mark-read`\n- `allow-wa-set-presence`\n- `allow-wa-disconnect`"
+          "markdownDescription": "Allows all whatsapp plugin commands.\n#### This default permission set includes:\n\n- `allow-wa-list-accounts`\n- `allow-wa-add-account`\n- `allow-wa-remove-account`\n- `allow-wa-status`\n- `allow-wa-request-pair-code`\n- `allow-wa-send-text-message`\n- `allow-wa-mark-read`\n- `allow-wa-set-presence`\n- `allow-wa-disconnect`\n- `allow-wa-get-db-path`\n- `allow-wa-get-registry-path`"
         }
       ]
     }

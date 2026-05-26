@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-wa-get-registry-path"
+description = "Enables the wa_get_registry_path command without any pre-configured scope."
+commands.allow = ["wa_get_registry_path"]
+
+[[permission]]
+identifier = "deny-wa-get-registry-path"
+description = "Denies the wa_get_registry_path command without any pre-configured scope."
+commands.deny = ["wa_get_registry_path"]

@@ -40,6 +40,7 @@
 //! | `error`         | non-fatal error                  |
 
 mod commands;
+mod config;
 mod dto;
 mod error;
 mod events;
@@ -47,6 +48,7 @@ mod registry;
 mod runtime;
 mod state;
 
+pub use config::{Config, ConfigBuilder};
 pub use dto::*;
 pub use error::Error;
 pub use state::WhatsAppState;
@@ -56,13 +58,46 @@ use tauri::{
     Manager,
 };
 
-/// Initialise the plugin. Call `.plugin(tauri_plugin_whatsapp::init())` in
-/// your `tauri::Builder` chain.
+/// Initialise the plugin with default configuration.
+///
+/// Call `.plugin(tauri_plugin_whatsapp::init())` in your `tauri::Builder` chain.
 ///
 /// Uses the concrete `tauri::Wry` runtime — the same runtime Tauri desktop
 /// apps use. `tauri::generate_handler!` is not runtime-generic, so the
 /// plugin cannot be generic over `R: Runtime` either.
+///
+/// # Example
+///
+/// ```rust
+/// tauri::Builder::default()
+///     .plugin(tauri_plugin_whatsapp::init())
+///     .run(tauri::generate_context!())
+///     .expect("error while running tauri application");
+/// ```
 pub fn init() -> TauriPlugin<tauri::Wry> {
+    init_with_config(Config::default())
+}
+
+/// Initialise the plugin with custom configuration.
+///
+/// This allows you to specify custom paths for the database and account registry.
+///
+/// # Example
+///
+/// ```rust
+/// use tauri_plugin_whatsapp::{Config, init_with_config};
+///
+/// let config = Config::builder()
+///     .db_path("/custom/path/whatsapp.db")
+///     .registry_path("/custom/path/accounts.json")
+///     .build();
+///
+/// tauri::Builder::default()
+///     .plugin(init_with_config(config))
+///     .run(tauri::generate_context!())
+///     .expect("error while running tauri application");
+/// ```
+pub fn init_with_config(config: Config) -> TauriPlugin<tauri::Wry> {
     PluginBuilder::new("whatsapp")
         .invoke_handler(tauri::generate_handler![
             commands::wa_list_accounts,
@@ -74,8 +109,13 @@ pub fn init() -> TauriPlugin<tauri::Wry> {
             commands::wa_mark_read,
             commands::wa_set_presence,
             commands::wa_disconnect,
+            commands::wa_get_db_path,
+            commands::wa_get_registry_path,
         ])
         .setup(|app, _api| {
+            // Register configuration state
+            app.manage(config);
+
             // Register shared state.
             app.manage(WhatsAppState::new());
 

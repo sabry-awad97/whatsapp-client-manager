@@ -49,7 +49,15 @@ pub async fn wa_list_accounts(
             } else {
                 (false, false, None, None)
             };
-            AccountDto { device_id: e.device_id, label: e.label, running: is_running, connected, paired, push_name, pn }
+            AccountDto {
+                device_id: e.device_id,
+                label: e.label,
+                running: is_running,
+                connected,
+                paired,
+                push_name,
+                pn,
+            }
         })
         .collect())
 }
@@ -91,7 +99,15 @@ pub async fn wa_status(
     device_id: i32,
 ) -> Result<StatusDto, Error> {
     let Some(client) = state.get(device_id) else {
-        return Ok(StatusDto { device_id, paired: false, connected: false, logged_in: false, pn: None, lid: None, push_name: None });
+        return Ok(StatusDto {
+            device_id,
+            paired: false,
+            connected: false,
+            logged_in: false,
+            pn: None,
+            lid: None,
+            push_name: None,
+        });
     };
     let pn = client.get_pn().await;
     let lid = client.get_lid().await;
@@ -103,7 +119,11 @@ pub async fn wa_status(
         logged_in: client.is_logged_in(),
         pn: pn.as_ref().map(|j| j.to_string()),
         lid: lid.as_ref().map(|j| j.to_string()),
-        push_name: if push_name.is_empty() { None } else { Some(push_name) },
+        push_name: if push_name.is_empty() {
+            None
+        } else {
+            Some(push_name)
+        },
     })
 }
 
@@ -119,9 +139,15 @@ pub async fn wa_request_pair_code(
     if phone_number.is_empty() {
         return Err(Error::InvalidInput("phone number cannot be empty".into()));
     }
-    client.wait_for_socket(std::time::Duration::from_secs(15)).await?;
     client
-        .pair_with_code(PairCodeOptions { phone_number, custom_code, ..Default::default() })
+        .wait_for_socket(std::time::Duration::from_secs(15))
+        .await?;
+    client
+        .pair_with_code(PairCodeOptions {
+            phone_number,
+            custom_code,
+            ..Default::default()
+        })
         .await
         .map_err(|e| Error::Wa(anyhow::anyhow!("pair code failed: {e:?}")))
 }
@@ -138,8 +164,20 @@ pub async fn wa_send_text_message(
         return Err(Error::InvalidInput("message text is empty".into()));
     }
     let to = Jid::from_str(&chat_jid).map_err(|e| Error::InvalidJid(e.to_string()))?;
-    let id = client.send_message(to.clone(), wa::Message { conversation: Some(text), ..Default::default() }).await?;
-    Ok(SentDto { device_id, message_id: id, chat_jid: to.to_string() })
+    let id = client
+        .send_message(
+            to.clone(),
+            wa::Message {
+                conversation: Some(text),
+                ..Default::default()
+            },
+        )
+        .await?;
+    Ok(SentDto {
+        device_id,
+        message_id: id,
+        chat_jid: to.to_string(),
+    })
 }
 
 #[tauri::command]
@@ -150,14 +188,20 @@ pub async fn wa_mark_read(
     sender_jid: Option<String>,
     message_ids: Vec<String>,
 ) -> Result<(), Error> {
-    if message_ids.is_empty() { return Ok(()); }
+    if message_ids.is_empty() {
+        return Ok(());
+    }
     let client = state.get_or_err(device_id)?;
     let chat = Jid::from_str(&chat_jid).map_err(|e| Error::InvalidJid(e.to_string()))?;
     let sender = match sender_jid {
-        Some(s) if !s.is_empty() => Some(Jid::from_str(&s).map_err(|e| Error::InvalidJid(e.to_string()))?),
+        Some(s) if !s.is_empty() => {
+            Some(Jid::from_str(&s).map_err(|e| Error::InvalidJid(e.to_string()))?)
+        }
         _ => None,
     };
-    client.mark_as_read(&chat, sender.as_ref(), message_ids).await?;
+    client
+        .mark_as_read(&chat, sender.as_ref(), message_ids)
+        .await?;
     Ok(())
 }
 
@@ -168,7 +212,11 @@ pub async fn wa_set_presence(
     online: bool,
 ) -> Result<(), Error> {
     let client = state.get_or_err(device_id)?;
-    if online { client.presence().set_available().await? } else { client.presence().set_unavailable().await? }
+    if online {
+        client.presence().set_available().await?
+    } else {
+        client.presence().set_unavailable().await?
+    }
     Ok(())
 }
 
@@ -181,4 +229,20 @@ pub async fn wa_disconnect(
     client.enable_auto_reconnect.store(false, Ordering::Relaxed);
     client.disconnect().await;
     Ok(())
+}
+
+// ---- Configuration -------------------------------------------------------
+
+/// Get the current database path (either custom or default).
+#[tauri::command]
+pub async fn wa_get_db_path(app: AppHandle) -> Result<String, Error> {
+    let path = db_path(&app)?;
+    Ok(path.to_string_lossy().to_string())
+}
+
+/// Get the current registry path (either custom or default).
+#[tauri::command]
+pub async fn wa_get_registry_path(app: AppHandle) -> Result<String, Error> {
+    let path = registry_path(&app)?;
+    Ok(path.to_string_lossy().to_string())
 }

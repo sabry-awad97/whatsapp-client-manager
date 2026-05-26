@@ -1,5 +1,4 @@
 import { DataFetchError, ErrorBoundary } from "@/components/error-boundary";
-import { TooltipIconButton } from "@/components/tooltip-icon-button";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -24,13 +23,8 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   useClientManagement,
-  useCreateClient,
-  useUpdateClient,
-  useUpdateClientStatus,
-  useDeleteClient,
-  type ClientStatus,
-  type CreateClientInput,
-  type UpdateClientInput,
+  type Client,
+  type ClientStatus
 } from "@/hooks/use-clients";
 import { cn } from "@/lib/utils";
 import { createFileRoute } from "@tanstack/react-router";
@@ -46,13 +40,12 @@ import {
   Phone,
   Plus,
   QrCode,
-  RefreshCw,
   Search,
   Send,
   Trash2,
   UserCircle,
   XCircle,
-  Zap,
+  Zap
 } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -76,7 +69,7 @@ interface ClientFormData {
 
 interface BulkMessageData {
   content: string;
-  clientIds: string[];
+  clientIds: number[];
 }
 
 const STATUS_CONFIG: Record<
@@ -160,13 +153,13 @@ function ClientsPage() {
   // State management
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<ClientStatus | "all">("all");
-  const [selectedClients, setSelectedClients] = useState<Set<string>>(
+  const [selectedClients, setSelectedClients] = useState<Set<number>>(
     new Set(),
   );
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
   const [isBulkMessageDialogOpen, setIsBulkMessageDialogOpen] = useState(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
-  const [clientToDelete, setClientToDelete] = useState<string | null>(null);
+  const [clientToDelete, setClientToDelete] = useState<number | null>(null);
 
   // Data fetching with filters
   const {
@@ -233,7 +226,7 @@ function ClientsPage() {
     }
   }, [filteredClients, selectedClients.size]);
 
-  const handleSelectClient = useCallback((clientId: string) => {
+  const handleSelectClient = useCallback((clientId: number) => {
     setSelectedClients((prev) => {
       const next = new Set(prev);
       if (next.has(clientId)) {
@@ -249,10 +242,8 @@ function ClientsPage() {
   const handleAddClient = useCallback(
     async (data: ClientFormData) => {
       try {
-        await createClient({
-          name: data.name,
-          phoneNumber: data.phoneNumber,
-        });
+        // createClient expects just a label string, not an object
+        createClient(data.name);
         toast.success("Client added successfully", {
           description: `${data.name} has been added to your clients.`,
         });
@@ -267,9 +258,9 @@ function ClientsPage() {
   );
 
   const handleConnectClient = useCallback(
-    async (clientId: string, clientName: string) => {
+    async (clientId: number, clientName: string) => {
       try {
-        await updateClientStatus(clientId, "connecting");
+        updateClientStatus(clientId, "connecting");
         toast.info("Connecting client", {
           description: `Establishing connection for ${clientName}...`,
         });
@@ -291,9 +282,9 @@ function ClientsPage() {
   );
 
   const handleDisconnectClient = useCallback(
-    async (clientId: string, clientName: string) => {
+    async (clientId: number, clientName: string) => {
       try {
-        await updateClientStatus(clientId, "disconnected");
+        updateClientStatus(clientId, "disconnected");
         toast.success("Client disconnected", {
           description: `${clientName} has been disconnected.`,
         });
@@ -307,10 +298,11 @@ function ClientsPage() {
   );
 
   const handleDeleteClient = useCallback(
-    async (clientId: string) => {
+    async (clientId: number) => {
       try {
         const client = clients.find((c) => c.id === clientId);
-        await deleteClient(clientId);
+        // deleteClient expects a number (deviceId), not a string
+        deleteClient(clientId);
         toast.success("Client deleted", {
           description: `${client?.name} has been removed.`,
         });
@@ -638,16 +630,7 @@ function StatCard({ label, value, icon: Icon, color }: StatCardProps) {
 }
 
 interface ClientCardProps {
-  client: {
-    id: string;
-    name: string;
-    phoneNumber: string;
-    status: ClientStatus;
-    lastConnected: Date | null;
-    messagesSent: number;
-    messagesDelivered: number;
-    messagesFailed: number;
-  };
+  client: Client;
   isSelected: boolean;
   onSelect: () => void;
   onConnect: () => void;

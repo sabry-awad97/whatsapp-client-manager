@@ -9,7 +9,7 @@ use wa_rs_sqlite_storage::SqliteStore;
 use wa_rs_tokio_transport::TokioWebSocketTransportFactory;
 use wa_rs_ureq_http::UreqHttpClient;
 
-use crate::{error::Error, events, state::WhatsAppState};
+use crate::{config::Config, error::Error, events, state::WhatsAppState};
 
 // ---- Path helpers --------------------------------------------------------
 
@@ -24,27 +24,71 @@ pub fn app_local_data(app: &AppHandle<tauri::Wry>) -> Result<PathBuf, Error> {
 
 /// Shared SQLite file for all accounts.
 ///
-/// # Platform-specific paths
+/// # Platform-specific default paths
 ///
 /// - **Windows**: `C:\Users\{username}\AppData\Local\com.tauri.dev\whatsapp.db`
 /// - **macOS**: `~/Library/Application Support/com.tauri.dev/whatsapp.db`
 /// - **Linux**: `~/.local/share/com.tauri.dev/whatsapp.db`
 ///
 /// The actual path depends on the app identifier configured in `tauri.conf.json`.
+///
+/// # Custom paths
+///
+/// You can override the default path by providing a custom path in the plugin configuration:
+///
+/// ```rust
+/// let config = Config::builder()
+///     .db_path("/custom/path/whatsapp.db")
+///     .build();
+/// ```
 pub fn db_path(app: &AppHandle<tauri::Wry>) -> Result<PathBuf, Error> {
+    // Check if custom path is configured
+    if let Some(config) = app.try_state::<Config>() {
+        if let Some(custom_path) = &config.db_path {
+            // Ensure parent directory exists
+            if let Some(parent) = custom_path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            return Ok(custom_path.clone());
+        }
+    }
+
+    // Fall back to default path
     Ok(app_local_data(app)?.join("whatsapp.db"))
 }
 
 /// Account registry JSON file.
 ///
-/// # Platform-specific paths
+/// # Platform-specific default paths
 ///
 /// - **Windows**: `C:\Users\{username}\AppData\Local\com.tauri.dev\accounts.json`
 /// - **macOS**: `~/Library/Application Support/com.tauri.dev/accounts.json`
 /// - **Linux**: `~/.local/share/com.tauri.dev/accounts.json`
 ///
 /// The actual path depends on the app identifier configured in `tauri.conf.json`.
+///
+/// # Custom paths
+///
+/// You can override the default path by providing a custom path in the plugin configuration:
+///
+/// ```rust
+/// let config = Config::builder()
+///     .registry_path("/custom/path/accounts.json")
+///     .build();
+/// ```
 pub fn registry_path(app: &AppHandle<tauri::Wry>) -> Result<PathBuf, Error> {
+    // Check if custom path is configured
+    if let Some(config) = app.try_state::<Config>() {
+        if let Some(custom_path) = &config.registry_path {
+            // Ensure parent directory exists
+            if let Some(parent) = custom_path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            return Ok(custom_path.clone());
+        }
+    }
+
+    // Fall back to default path
     Ok(app_local_data(app)?.join("accounts.json"))
 }
 

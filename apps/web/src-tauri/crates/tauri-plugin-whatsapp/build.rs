@@ -9,6 +9,8 @@ fn main() {
         "wa_mark_read",
         "wa_set_presence",
         "wa_disconnect",
+        "wa_get_db_path",
+        "wa_get_registry_path",
     ])
     .build();
 }

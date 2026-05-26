@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as TestDbRouteImport } from './routes/test-db'
+import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as MessagesRouteImport } from './routes/messages'
 import { Route as ClientsRouteImport } from './routes/clients'
 import { Route as CampaignsRouteImport } from './routes/campaigns'
@@ -18,6 +19,11 @@ import { Route as IndexRouteImport } from './routes/index'
 const TestDbRoute = TestDbRouteImport.update({
   id: '/test-db',
   path: '/test-db',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsRoute = SettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MessagesRoute = MessagesRouteImport.update({
@@ -46,6 +52,7 @@ export interface FileRoutesByFullPath {
   '/campaigns': typeof CampaignsRoute
   '/clients': typeof ClientsRoute
   '/messages': typeof MessagesRoute
+  '/settings': typeof SettingsRoute
   '/test-db': typeof TestDbRoute
 }
 export interface FileRoutesByTo {
@@ -53,6 +60,7 @@ export interface FileRoutesByTo {
   '/campaigns': typeof CampaignsRoute
   '/clients': typeof ClientsRoute
   '/messages': typeof MessagesRoute
+  '/settings': typeof SettingsRoute
   '/test-db': typeof TestDbRoute
 }
 export interface FileRoutesById {
@@ -61,14 +69,28 @@ export interface FileRoutesById {
   '/campaigns': typeof CampaignsRoute
   '/clients': typeof ClientsRoute
   '/messages': typeof MessagesRoute
+  '/settings': typeof SettingsRoute
   '/test-db': typeof TestDbRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/campaigns' | '/clients' | '/messages' | '/test-db'
+  fullPaths:
+    | '/'
+    | '/campaigns'
+    | '/clients'
+    | '/messages'
+    | '/settings'
+    | '/test-db'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/campaigns' | '/clients' | '/messages' | '/test-db'
-  id: '__root__' | '/' | '/campaigns' | '/clients' | '/messages' | '/test-db'
+  to: '/' | '/campaigns' | '/clients' | '/messages' | '/settings' | '/test-db'
+  id:
+    | '__root__'
+    | '/'
+    | '/campaigns'
+    | '/clients'
+    | '/messages'
+    | '/settings'
+    | '/test-db'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -76,6 +98,7 @@ export interface RootRouteChildren {
   CampaignsRoute: typeof CampaignsRoute
   ClientsRoute: typeof ClientsRoute
   MessagesRoute: typeof MessagesRoute
+  SettingsRoute: typeof SettingsRoute
   TestDbRoute: typeof TestDbRoute
 }
 
@@ -86,6 +109,13 @@ declare module '@tanstack/react-router' {
       path: '/test-db'
       fullPath: '/test-db'
       preLoaderRoute: typeof TestDbRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings': {
+      id: '/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/messages': {
@@ -124,6 +154,7 @@ const rootRouteChildren: RootRouteChildren = {
   CampaignsRoute: CampaignsRoute,
   ClientsRoute: ClientsRoute,
   MessagesRoute: MessagesRoute,
+  SettingsRoute: SettingsRoute,
   TestDbRoute: TestDbRoute,
 }
 export const routeTree = rootRouteImport

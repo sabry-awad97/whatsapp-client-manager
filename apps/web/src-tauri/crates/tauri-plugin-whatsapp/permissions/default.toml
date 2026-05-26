@@ -10,4 +10,6 @@ permissions = [
     "allow-wa-mark-read",
     "allow-wa-set-presence",
     "allow-wa-disconnect",
+    "allow-wa-get-db-path",
+    "allow-wa-get-registry-path",
 ]

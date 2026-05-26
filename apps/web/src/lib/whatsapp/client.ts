@@ -173,6 +173,16 @@ export function disconnect(deviceId: number): Promise<void> {
   return invoke<void>(CMD("wa_disconnect"), { deviceId });
 }
 
+// ---- Configuration commands ---------------------------------------------
+
+export function getDbPath(): Promise<string> {
+  return invoke<string>(CMD("wa_get_db_path"));
+}
+
+export function getRegistryPath(): Promise<string> {
+  return invoke<string>(CMD("wa_get_registry_path"));
+}
+
 // ---- Per-device event subscriptions ------------------------------------
 //
 // Event names follow the pattern `whatsapp:{deviceId}:{suffix}`.
