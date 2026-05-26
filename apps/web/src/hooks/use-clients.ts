@@ -1,34 +1,31 @@
 /**
- * Client Management Hook — live WhatsApp backend
+ * Client Management Hook — multi-account edition.
  *
- * The app manages a single WhatsApp account (one `Client`). This hook
- * exposes that account as a list of one `ClientStatusItem` so the existing
- * UI components (StatusMonitor, StatsOverview, etc.) need no changes.
+ * `useClients` returns all registered accounts as `MockClient[]` so every
+ * existing UI component (StatusMonitor, StatsOverview, etc.) works without
+ * changes. Each account maps to one `MockClient` whose `id` is the string
+ * representation of its `deviceId`.
  *
- * Pairing flow:
- *   1. Call `requestPairCode(phoneNumber)` — returns the 8-char code.
- *   2. User enters the code on their phone.
- *   3. `whatsapp:pair:success` fires → status transitions to connected.
- *
- * The `MockClient` shape is preserved so downstream hooks (use-metrics)
- * continue to work without modification.
+ * Per-account operations (pair, disconnect, send) are exposed as mutations
+ * that take a `deviceId`.
  */
 
 import * as wa from "@/lib/whatsapp/client";
-import type { StatusDto } from "@/lib/whatsapp/client";
+import type { AccountDto, StatusDto } from "@/lib/whatsapp/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import type { ClientStatus } from "@/components/status-monitor";
-import { waStateKeys } from "./use-whatsapp-state";
+import { waKeys } from "./use-whatsapp-state";
 
 // ============================================================================
-// TYPES  (kept compatible with the old MockClient shape)
+// TYPES
 // ============================================================================
 
 export type { ClientStatus };
 
 export interface MockClient {
-  id: string;
+  id: string; // String(deviceId)
+  deviceId: number;
   name: string;
   phoneNumber: string;
   status: ClientStatus;
@@ -72,17 +69,15 @@ export const clientKeys = {
 // HELPERS
 // ============================================================================
 
-/** Map a `StatusDto` from the Rust backend to the UI's `MockClient` shape. */
-function statusDtoToClient(dto: StatusDto): MockClient {
-  const status = deriveClientStatus(dto);
+function accountDtoToClient(dto: AccountDto): MockClient {
+  const status = deriveStatus(dto);
   return {
-    id: "primary",
-    name: dto.pushName ?? "WhatsApp Account",
+    id: String(dto.deviceId),
+    deviceId: dto.deviceId,
+    name: dto.pushName ?? dto.label,
     phoneNumber: dto.pn ?? "",
     status,
     lastConnected: dto.connected ? new Date() : null,
-    // Message counters are not tracked by wa-rs; keep at 0 until we add
-    // a local counter layer on top of the message event stream.
     messagesSent: 0,
     messagesDelivered: 0,
     messagesFailed: 0,
@@ -90,7 +85,30 @@ function statusDtoToClient(dto: StatusDto): MockClient {
   };
 }
 
-function deriveClientStatus(dto: StatusDto): ClientStatus {
+function statusDtoToClient(dto: StatusDto, label: string): MockClient {
+  const status = deriveStatusFromDto(dto);
+  return {
+    id: String(dto.deviceId),
+    deviceId: dto.deviceId,
+    name: dto.pushName ?? label,
+    phoneNumber: dto.pn ?? "",
+    status,
+    lastConnected: dto.connected ? new Date() : null,
+    messagesSent: 0,
+    messagesDelivered: 0,
+    messagesFailed: 0,
+    createdAt: new Date(),
+  };
+}
+
+function deriveStatus(dto: AccountDto): ClientStatus {
+  if (!dto.running) return "disconnected";
+  if (dto.connected) return "connected";
+  if (dto.paired) return "connecting";
+  return "disconnected";
+}
+
+function deriveStatusFromDto(dto: StatusDto): ClientStatus {
   if (dto.connected && dto.loggedIn) return "connected";
   if (dto.connected && !dto.loggedIn) return "connecting";
   if (dto.paired && !dto.connected) return "disconnected";
@@ -102,188 +120,172 @@ function deriveClientStatus(dto: StatusDto): ClientStatus {
 // ============================================================================
 
 /**
- * Returns the single WhatsApp account as a one-element array so the
- * existing multi-client UI components work without changes.
+ * Returns all registered accounts as `MockClient[]`.
+ * Subscribes to pair success/error events for every running account so the
+ * list updates immediately when pairing completes.
  */
 export function useClients(filters?: ClientFilters) {
   const queryClient = useQueryClient();
 
-  // Re-fetch clients whenever the underlying WA state changes.
+  // Invalidate when any account's status query updates.
   useEffect(() => {
-    const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+    const unsub = queryClient.getQueryCache().subscribe((event) => {
       if (
         event.type === "updated" &&
-        JSON.stringify(event.query.queryKey) ===
-          JSON.stringify(waStateKeys.status())
+        Array.isArray(event.query.queryKey) &&
+        event.query.queryKey[0] === "wa-status"
       ) {
         queryClient.invalidateQueries({ queryKey: clientKeys.lists() });
       }
     });
-    return unsubscribe;
-  }, [queryClient]);
-
-  // Also listen to pair success/error events directly.
-  useEffect(() => {
-    let unlistenSuccess: (() => void) | undefined;
-    let unlistenError: (() => void) | undefined;
-
-    wa.onPairSuccess(() => {
-      queryClient.invalidateQueries({ queryKey: clientKeys.lists() });
-    }).then((fn) => {
-      unlistenSuccess = fn;
-    });
-
-    wa.onPairError(() => {
-      queryClient.invalidateQueries({ queryKey: clientKeys.lists() });
-    }).then((fn) => {
-      unlistenError = fn;
-    });
-
-    return () => {
-      unlistenSuccess?.();
-      unlistenError?.();
-    };
+    return unsub;
   }, [queryClient]);
 
   return useQuery({
     queryKey: clientKeys.list(filters),
     queryFn: async (): Promise<MockClient[]> => {
-      const dto = await wa.status();
-      const client = statusDtoToClient(dto);
+      const accounts = await wa.listAccounts();
+      let clients = accounts.map(accountDtoToClient);
 
-      // Apply optional filters (kept for API compatibility).
-      if (filters?.status && client.status !== filters.status) return [];
+      if (filters?.status) {
+        clients = clients.filter((c) => c.status === filters.status);
+      }
       if (filters?.search) {
         const q = filters.search.toLowerCase();
-        if (
-          !client.name.toLowerCase().includes(q) &&
-          !client.phoneNumber.includes(q)
-        ) {
-          return [];
-        }
+        clients = clients.filter(
+          (c) => c.name.toLowerCase().includes(q) || c.phoneNumber.includes(q),
+        );
       }
 
-      return [client];
+      return clients;
     },
     staleTime: 5_000,
     refetchInterval: 10_000,
   });
 }
 
-/**
- * Fetch a single client by ID. Since there is only one account, any ID
- * other than `"primary"` returns `null`.
- */
+/** Fetch a single client by its string id (= String(deviceId)). */
 export function useClient(id: string) {
+  const deviceId = Number(id);
   return useQuery({
     queryKey: clientKeys.detail(id),
     queryFn: async (): Promise<MockClient | null> => {
-      if (id !== "primary") return null;
-      const dto = await wa.status();
-      return statusDtoToClient(dto);
+      if (!deviceId) return null;
+      const dto = await wa.status(deviceId);
+      return statusDtoToClient(dto, id);
     },
-    enabled: !!id,
+    enabled: !!id && !isNaN(deviceId),
     staleTime: 5_000,
   });
 }
 
-/**
- * Pair a new WhatsApp account via pair code.
- * Returns the 8-character code to display to the user.
- */
+// ============================================================================
+// MUTATIONS
+// ============================================================================
+
+/** Add a new account (opens the pairing flow). Returns the new deviceId. */
+export function useAddAccount() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (label: string) => wa.addAccount(label),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: clientKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: waKeys.accounts });
+    },
+  });
+}
+
+/** Request a pair code for an existing (unpaired) account. */
 export function useRequestPairCode() {
   const queryClient = useQueryClient();
-
   return useMutation({
     mutationFn: ({
+      deviceId,
       phoneNumber,
       customCode,
     }: {
+      deviceId: number;
       phoneNumber: string;
       customCode?: string;
-    }) => wa.requestPairCode(phoneNumber, customCode),
-    onSuccess: () => {
-      // Status will update via the whatsapp:pair:success event; invalidate
-      // now so the UI shows "connecting" immediately.
+    }) => wa.requestPairCode(deviceId, phoneNumber, customCode),
+    onSuccess: (_data, { deviceId }) => {
       queryClient.invalidateQueries({ queryKey: clientKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: waKeys.status(deviceId) });
     },
   });
 }
 
-/**
- * Disconnect the WhatsApp account.
- */
+/** Disconnect one account (keeps it in the registry). */
 export function useDisconnectClient() {
   const queryClient = useQueryClient();
-
   return useMutation({
-    mutationFn: () => wa.disconnect(),
-    onSuccess: () => {
+    mutationFn: (deviceId: number) => wa.disconnect(deviceId),
+    onSuccess: (_data, deviceId) => {
       queryClient.invalidateQueries({ queryKey: clientKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: waKeys.status(deviceId) });
     },
   });
 }
 
-/**
- * Stub — kept for API compatibility with the old mock-based hook.
- * In the single-account model there is nothing to "create".
- */
+/** Permanently remove an account. */
+export function useRemoveAccount() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (deviceId: number) => wa.removeAccount(deviceId),
+    onSuccess: (_data, deviceId) => {
+      queryClient.invalidateQueries({ queryKey: clientKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: waKeys.accounts });
+      queryClient.removeQueries({ queryKey: waKeys.status(deviceId) });
+    },
+  });
+}
+
+// ---- Stubs kept for API compatibility -----------------------------------
+
 export function useCreateClient() {
   return useMutation({
     mutationFn: async (_input: CreateClientInput) => {
-      throw new Error(
-        "Multi-account not supported. Use useRequestPairCode() to pair.",
-      );
+      throw new Error("Use useAddAccount() to add a new WhatsApp account.");
     },
   });
 }
 
-/**
- * Stub — kept for API compatibility.
- */
 export function useUpdateClient() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (_input: UpdateClientInput): Promise<MockClient> => {
-      const dto = await wa.status();
-      return statusDtoToClient(dto);
+    mutationFn: async (input: UpdateClientInput): Promise<MockClient> => {
+      const dto = await wa.status(Number(input.id));
+      return statusDtoToClient(dto, input.id);
     },
-    onSuccess: () => {
+    onSuccess: (_data, input) => {
       queryClient.invalidateQueries({ queryKey: clientKeys.lists() });
+      queryClient.invalidateQueries({
+        queryKey: waKeys.status(Number(input.id)),
+      });
     },
   });
 }
 
-/**
- * Stub — kept for API compatibility.
- */
 export function useDeleteClient() {
-  return useMutation({
-    mutationFn: async (_id: string) => {
-      throw new Error("Use useDisconnectClient() to disconnect the account.");
-    },
-  });
+  return useRemoveAccount();
 }
 
 export function useUpdateClientStatus() {
   const update = useUpdateClient();
   return {
     ...update,
-    mutate: (clientId: string, status: ClientStatus) =>
-      update.mutate({ id: clientId, status }),
-    mutateAsync: (clientId: string, status: ClientStatus) =>
-      update.mutateAsync({ id: clientId, status }),
+    mutate: (clientId: string, _status: ClientStatus) =>
+      update.mutate({ id: clientId }),
+    mutateAsync: (clientId: string, _status: ClientStatus) =>
+      update.mutateAsync({ id: clientId }),
   };
 }
 
-/**
- * Compound hook — same surface as the old mock version.
- */
 export function useClientManagement(filters?: ClientFilters) {
   const clientsQuery = useClients(filters);
-  const createMutation = useCreateClient();
+  const addMutation = useAddAccount();
   const updateMutation = useUpdateClient();
-  const deleteMutation = useDeleteClient();
+  const removeMutation = useRemoveAccount();
   const updateStatusMutation = useUpdateClientStatus();
 
   return {
@@ -293,9 +295,9 @@ export function useClientManagement(filters?: ClientFilters) {
     error: clientsQuery.error,
     refetch: clientsQuery.refetch,
 
-    createClient: createMutation.mutate,
-    createClientAsync: createMutation.mutateAsync,
-    isCreating: createMutation.isPending,
+    createClient: addMutation.mutate,
+    createClientAsync: addMutation.mutateAsync,
+    isCreating: addMutation.isPending,
 
     updateClient: updateMutation.mutate,
     updateClientAsync: updateMutation.mutateAsync,
@@ -305,19 +307,17 @@ export function useClientManagement(filters?: ClientFilters) {
     updateClientStatusAsync: updateStatusMutation.mutateAsync,
     isUpdatingStatus: updateStatusMutation.isPending,
 
-    deleteClient: deleteMutation.mutate,
-    deleteClientAsync: deleteMutation.mutateAsync,
-    isDeleting: deleteMutation.isPending,
+    deleteClient: removeMutation.mutate,
+    deleteClientAsync: removeMutation.mutateAsync,
+    isDeleting: removeMutation.isPending,
   };
 }
 
-/** Total number of clients (always 0 or 1 in single-account mode). */
 export function useClientsCount() {
   const { data } = useClients();
   return { data: data?.length ?? 0 };
 }
 
-/** Number of currently connected clients. */
 export function useConnectedClientsCount() {
   const { data } = useClients();
   return { data: data?.filter((c) => c.status === "connected").length ?? 0 };

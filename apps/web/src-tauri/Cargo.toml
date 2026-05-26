@@ -1,14 +1,14 @@
+[workspace]
+members = [".", "crates/tauri-plugin-whatsapp"]
+resolver = "2"
+
 [package]
 name = "app"
 version = "0.1.0"
-description = "A Tauri App"
-authors = ["you"]
+description = "WhatsApp Client Manager"
+authors = []
 license = ""
-repository = ""
-edition = "2021"
-rust-version = "1.77.2"
-
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+edition = "2024"
 
 [lib]
 name = "app_lib"
@@ -18,35 +18,15 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2.6.2", features = [] }
 
 [dependencies]
-serde_json = "1.0.150"
-serde = { version = "1.0.228", features = ["derive"] }
-log = "0.4.30"
 tauri = { version = "2.11.2", features = [] }
 tauri-plugin-log = "2.8.0"
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.150"
+log = "0.4.30"
 
-# wa-rs integration
-wa-rs = { version = "0.2.0", default-features = true }
-wa-rs-core = "0.2.0"
-wa-rs-proto = "0.2.0"
-wa-rs-sqlite-storage = "0.2.0"
-wa-rs-tokio-transport = "0.2.0"
-wa-rs-ureq-http = "0.2.0"
+# The WhatsApp plugin — all wa-rs deps live inside it.
+tauri-plugin-whatsapp = { path = "crates/tauri-plugin-whatsapp" }
 
-# Force `wa-rs-sqlite-storage`'s transitive `libsqlite3-sys` to bundle
-# SQLite from source instead of linking against a system `sqlite3.lib`.
-# Without this, Windows MSVC builds fail with `LNK1181: cannot open
-# input file 'sqlite3.lib'`. Cargo's feature unification propagates
-# the `bundled` flag to the same `libsqlite3-sys` crate diesel uses.
-libsqlite3-sys = { version = "0.35", features = ["bundled"] }
-
-# runtime / IPC plumbing
-tokio = { version = "1.52.3", features = ["sync", "macros"] }
-anyhow = "1.0.102"
-thiserror = "2.0.18"
-chrono = { version = "0.4.44", default-features = false, features = ["clock"] }
-
-# Strip symbols and enable LTO in release. Keeps the bundled SQLite +
-# wa-rs binary in the same ballpark as the rest of the Tauri app.
 [profile.release]
 lto = "thin"
 codegen-units = 1

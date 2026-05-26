@@ -1,38 +1,58 @@
 /**
- * Core hook that subscribes to the WhatsApp backend state.
+ * Core hooks for multi-account WhatsApp state.
  *
- * Wraps `wa_status` (polled) and `whatsapp:state` (event-driven) into a
- * single reactive source. All other hooks that need connection state derive
- * from this one.
+ * `useWaAccounts` — polls `wa_list_accounts` and returns the full account
+ *   list. This is the top-level data source for the accounts UI.
+ *
+ * `useWaStatus` — polls `wa_status` for a single device and subscribes to
+ *   its `whatsapp:{deviceId}:state` event for instant updates.
+ *
+ * `useWaConnected` — convenience boolean for a single device.
  */
 
 import * as wa from "@/lib/whatsapp/client";
-import type { StateEvent, StatusDto } from "@/lib/whatsapp/client";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { AccountDto, StateEvent, StatusDto } from "@/lib/whatsapp/client";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
-export const waStateKeys = {
-  all: ["wa-state"] as const,
-  status: () => [...waStateKeys.all, "status"] as const,
+// ============================================================================
+// QUERY KEYS
+// ============================================================================
+
+export const waKeys = {
+  accounts: ["wa-accounts"] as const,
+  status: (deviceId: number) => ["wa-status", deviceId] as const,
 };
 
+// ============================================================================
+// HOOKS
+// ============================================================================
+
 /**
- * Polls `wa_status` every 10 s and also invalidates on every
- * `whatsapp:state` event so the UI reacts immediately to connect /
- * disconnect transitions.
+ * Returns the full list of registered accounts.
+ * Invalidated whenever an account is added or removed.
  */
-export function useWaStatus() {
+export function useWaAccounts() {
+  return useQuery({
+    queryKey: waKeys.accounts,
+    queryFn: () => wa.listAccounts(),
+    refetchInterval: 15_000,
+    staleTime: 5_000,
+  });
+}
+
+/**
+ * Polls `wa_status` for one device and subscribes to its state event so
+ * connect / disconnect transitions update the UI immediately.
+ */
+export function useWaStatus(deviceId: number) {
   const queryClient = useQueryClient();
 
-  // Subscribe to live state events and invalidate the status query so
-  // `useQuery` re-fetches with the latest data.
   useEffect(() => {
     let unlisten: (() => void) | undefined;
 
-    wa.onState((event: StateEvent) => {
-      // Optimistically patch the cached status so the UI updates before
-      // the next poll completes.
-      queryClient.setQueryData<StatusDto>(waStateKeys.status(), (prev) => {
+    wa.onState(deviceId, (event: StateEvent) => {
+      queryClient.setQueryData<StatusDto>(waKeys.status(deviceId), (prev) => {
         if (!prev) return prev;
         switch (event.kind) {
           case "connected":
@@ -45,9 +65,9 @@ export function useWaStatus() {
             return prev;
         }
       });
-
-      // Then trigger a real re-fetch to get the authoritative state.
-      queryClient.invalidateQueries({ queryKey: waStateKeys.status() });
+      queryClient.invalidateQueries({ queryKey: waKeys.status(deviceId) });
+      // Also refresh the accounts list so the status badge updates.
+      queryClient.invalidateQueries({ queryKey: waKeys.accounts });
     }).then((fn) => {
       unlisten = fn;
     });
@@ -55,22 +75,55 @@ export function useWaStatus() {
     return () => {
       unlisten?.();
     };
-  }, [queryClient]);
+  }, [deviceId, queryClient]);
 
   return useQuery({
-    queryKey: waStateKeys.status(),
-    queryFn: () => wa.status(),
-    // Poll every 10 s as a fallback; events drive most updates.
+    queryKey: waKeys.status(deviceId),
+    queryFn: () => wa.status(deviceId),
     refetchInterval: 10_000,
-    // Keep stale data visible while re-fetching.
     staleTime: 5_000,
   });
 }
 
-/**
- * Convenience: returns `true` when the WhatsApp socket is connected.
- */
-export function useWaConnected(): boolean {
-  const { data } = useWaStatus();
-  return data?.connected ?? false;
+/** Returns `true` when the given device is connected and logged in. */
+export function useWaConnected(deviceId: number): boolean {
+  const { data } = useWaStatus(deviceId);
+  return (data?.connected && data?.loggedIn) ?? false;
 }
+
+// ============================================================================
+// ACCOUNT LIFECYCLE MUTATIONS
+// ============================================================================
+
+/** Add a new account. Returns the new `deviceId`. */
+export function useAddAccount() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (label: string) => wa.addAccount(label),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: waKeys.accounts });
+    },
+  });
+}
+
+/** Permanently remove an account. */
+export function useRemoveAccount() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (deviceId: number) => wa.removeAccount(deviceId),
+    onSuccess: (_data, deviceId) => {
+      queryClient.invalidateQueries({ queryKey: waKeys.accounts });
+      queryClient.removeQueries({ queryKey: waKeys.status(deviceId) });
+    },
+  });
+}
+
+// ============================================================================
+// LEGACY COMPAT — kept so existing consumers of waStateKeys still compile
+// ============================================================================
+
+/** @deprecated Use `waKeys` instead. */
+export const waStateKeys = {
+  all: ["wa-state"] as const,
+  status: () => [...waStateKeys.all, "status"] as const,
+};

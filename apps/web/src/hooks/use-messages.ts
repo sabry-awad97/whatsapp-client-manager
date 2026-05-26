@@ -88,10 +88,10 @@ const RAW_MESSAGES_KEY = ["messages", "__raw"] as const;
 // HELPERS
 // ============================================================================
 
-function waEventToMessage(event: MessageEvent): Message {
+function waEventToMessage(event: MessageEvent, deviceId: number): Message {
   return {
     id: event.id,
-    clientId: "primary",
+    clientId: String(deviceId),
     recipient: event.chat,
     content: event.text ?? event.caption ?? "",
     status: event.fromMe ? "sent" : "delivered",
@@ -136,61 +136,75 @@ function applyFilters(
 // ============================================================================
 
 /**
- * Subscribe to `whatsapp:message` and `whatsapp:receipt` events and
- * accumulate them into the query cache. Call once near the root of the
- * component tree (e.g. in `__root.tsx`).
+ * Subscribe to `whatsapp:{deviceId}:message` and `whatsapp:{deviceId}:receipt`
+ * events for all running accounts and accumulate them into the query cache.
+ * Call once near the root of the component tree (e.g. in `__root.tsx`).
  */
 export function useMessageEventSubscription() {
   const queryClient = useQueryClient();
 
+  // Get the list of running device IDs from the accounts cache.
+  const runningDeviceIds: number[] = (() => {
+    const accounts = queryClient.getQueryData<
+      import("@/lib/whatsapp/client").AccountDto[]
+    >(["wa-accounts"]);
+    return (accounts ?? []).filter((a) => a.running).map((a) => a.deviceId);
+  })();
+
   useEffect(() => {
+    if (runningDeviceIds.length === 0) return;
+
     const unlisteners: Array<() => void> = [];
 
-    // Incoming / outgoing messages.
-    wa.onMessage((event: MessageEvent) => {
-      const newMessage = waEventToMessage(event);
+    for (const deviceId of runningDeviceIds) {
+      // Incoming / outgoing messages.
+      wa.onMessage(deviceId, (event: MessageEvent) => {
+        const newMessage = waEventToMessage(event, deviceId);
 
-      queryClient.setQueryData<Message[]>(RAW_MESSAGES_KEY, (prev = []) => {
-        if (prev.some((m) => m.id === newMessage.id)) return prev;
-        return [newMessage, ...prev];
-      });
+        queryClient.setQueryData<Message[]>(RAW_MESSAGES_KEY, (prev = []) => {
+          if (prev.some((m) => m.id === newMessage.id)) return prev;
+          return [newMessage, ...prev];
+        });
 
-      queryClient.invalidateQueries({ queryKey: messageKeys.lists() });
-    }).then((fn) => unlisteners.push(fn));
+        queryClient.invalidateQueries({ queryKey: messageKeys.lists() });
+      }).then((fn) => unlisteners.push(fn));
 
-    // Read / delivery receipts.
-    wa.onReceipt((receipt) => {
-      const ids: string[] = (receipt as any).messageIds ?? [];
-      const kind: string = (receipt as any).type ?? (receipt as any).kind ?? "";
+      // Read / delivery receipts.
+      wa.onReceipt(deviceId, (receipt) => {
+        const ids: string[] = (receipt as any).messageIds ?? [];
+        const kind: string =
+          (receipt as any).type ?? (receipt as any).kind ?? "";
 
-      if (ids.length === 0) return;
+        if (ids.length === 0) return;
 
-      queryClient.setQueryData<Message[]>(RAW_MESSAGES_KEY, (prev = []) =>
-        prev.map((m) => {
-          if (!ids.includes(m.id)) return m;
-          if (kind === "read")
-            return {
-              ...m,
-              status: "read" as MessageStatus,
-              readAt: new Date(),
-            };
-          if (kind === "delivery")
-            return {
-              ...m,
-              status: "delivered" as MessageStatus,
-              deliveredAt: new Date(),
-            };
-          return m;
-        }),
-      );
+        queryClient.setQueryData<Message[]>(RAW_MESSAGES_KEY, (prev = []) =>
+          prev.map((m) => {
+            if (!ids.includes(m.id)) return m;
+            if (kind === "read")
+              return {
+                ...m,
+                status: "read" as MessageStatus,
+                readAt: new Date(),
+              };
+            if (kind === "delivery")
+              return {
+                ...m,
+                status: "delivered" as MessageStatus,
+                deliveredAt: new Date(),
+              };
+            return m;
+          }),
+        );
 
-      queryClient.invalidateQueries({ queryKey: messageKeys.lists() });
-    });
+        queryClient.invalidateQueries({ queryKey: messageKeys.lists() });
+      }).then((fn) => unlisteners.push(fn));
+    }
 
     return () => {
       unlisteners.forEach((fn) => fn());
     };
-  }, [queryClient]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queryClient, runningDeviceIds.join(",")]);
 }
 
 // ============================================================================
@@ -247,10 +261,11 @@ export function useSendMessage() {
 
   return useMutation({
     mutationFn: async (input: SendMessageInput): Promise<Message> => {
-      const sent = await wa.sendText(input.recipient, input.content);
+      const deviceId = Number(input.clientId);
+      const sent = await wa.sendText(deviceId, input.recipient, input.content);
       return {
         id: sent.messageId,
-        clientId: "primary",
+        clientId: input.clientId,
         recipient: sent.chatJid,
         content: input.content,
         status: "sent",

@@ -114,23 +114,13 @@ checksum = "7f202df86484c868dbad7eaa557ef785d5c66295e41b460ef922eca0723b842c"
 name = "app"
 version = "0.1.0"
 dependencies = [
- "anyhow",
- "chrono",
- "libsqlite3-sys",
  "log",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-log",
- "thiserror 2.0.18",
- "tokio",
- "wa-rs",
- "wa-rs-core",
- "wa-rs-proto",
- "wa-rs-sqlite-storage",
- "wa-rs-tokio-transport",
- "wa-rs-ureq-http",
+ "tauri-plugin-whatsapp",
 ]
 
 [[package]]
@@ -4594,6 +4584,28 @@ dependencies = [
  "tauri-plugin",
  "thiserror 2.0.18",
  "time",
+]
+
+[[package]]
+name = "tauri-plugin-whatsapp"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "dashmap",
+ "libsqlite3-sys",
+ "log",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
+ "thiserror 2.0.18",
+ "tokio",
+ "wa-rs",
+ "wa-rs-core",
+ "wa-rs-proto",
+ "wa-rs-sqlite-storage",
+ "wa-rs-tokio-transport",
+ "wa-rs-ureq-http",
 ]
 
 [[package]]

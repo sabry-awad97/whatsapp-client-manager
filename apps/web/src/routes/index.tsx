@@ -9,12 +9,12 @@ import { useActivities } from "@/hooks/use-activities";
 import { useClients } from "@/hooks/use-clients";
 import { useMetrics } from "@/hooks/use-metrics";
 import { usePerformanceSparklines } from "@/hooks/use-performance-sparklines";
-import { useWaStatus } from "@/hooks/use-whatsapp-state";
+import { useAddAccount, useWaAccounts } from "@/hooks/use-whatsapp-state";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   CheckCircle2,
-  Link2,
   Phone,
+  Plus,
   RefreshCw,
   Send,
   XCircle,
@@ -86,19 +86,29 @@ export const Route = createFileRoute("/")({
 
 function HomeComponent() {
   const [pairingOpen, setPairingOpen] = useState(false);
+  const [pairingDeviceId, setPairingDeviceId] = useState<number | null>(null);
 
   const {
-    data: waStatus,
-    isLoading: isLoadingWa,
-    refetch: refetchWa,
-  } = useWaStatus();
+    data: accounts,
+    isLoading: isLoadingAccounts,
+    refetch: refetchAccounts,
+  } = useWaAccounts();
 
-  // Auto-open the pairing dialog on first load when the account is not paired.
+  const addAccount = useAddAccount();
+
+  // Auto-open pairing dialog if there are no accounts yet.
   useEffect(() => {
-    if (!isLoadingWa && waStatus && !waStatus.paired) {
-      setPairingOpen(true);
+    if (!isLoadingAccounts && accounts && accounts.length === 0) {
+      handleAddAccount();
     }
-  }, [isLoadingWa, waStatus]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoadingAccounts, accounts?.length]);
+
+  async function handleAddAccount() {
+    const deviceId = await addAccount.mutateAsync("New Account");
+    setPairingDeviceId(deviceId);
+    setPairingOpen(true);
+  }
 
   const {
     data: clients,
@@ -201,7 +211,10 @@ function HomeComponent() {
   }, []);
 
   const isInitialLoading =
-    isLoadingWa || isLoadingClients || isLoadingActivities || isLoadingMetrics;
+    isLoadingAccounts ||
+    isLoadingClients ||
+    isLoadingActivities ||
+    isLoadingMetrics;
 
   if (isInitialLoading && !clients && !activities && !metrics) {
     return <DashboardSkeleton />;
@@ -213,8 +226,9 @@ function HomeComponent() {
       <PairingDialog
         open={pairingOpen}
         onOpenChange={setPairingOpen}
+        deviceId={pairingDeviceId}
         onSuccess={() => {
-          refetchWa();
+          refetchAccounts();
           refetchClients();
         }}
       />
@@ -232,24 +246,22 @@ function HomeComponent() {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            {/* Show "Link Account" when not paired */}
-            {waStatus && !waStatus.paired && (
-              <Button
-                size="sm"
-                className="h-9 gap-2"
-                onClick={() => setPairingOpen(true)}
-              >
-                <Link2 className="h-4 w-4" />
-                Link Account
-              </Button>
-            )}
+            <Button
+              size="sm"
+              className="h-9 gap-2"
+              onClick={handleAddAccount}
+              disabled={addAccount.isPending}
+            >
+              <Plus className="h-4 w-4" />
+              Add Account
+            </Button>
             <TooltipIconButton
               tooltip="Refresh all data"
               variant="outline"
               size="sm"
               className="h-9 px-3 gap-2"
               onClick={() => {
-                refetchWa();
+                refetchAccounts();
                 refetchClients();
                 refetchActivities();
                 refetchMetrics();

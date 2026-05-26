@@ -1,27 +1,16 @@
 /**
- * Pairing hook — manages the full WhatsApp account pairing lifecycle.
+ * Pairing hook — manages the pairing lifecycle for one account.
  *
- * Listens to:
- *   whatsapp:pair:qr      → QR code string + timeout
- *   whatsapp:pair:code    → pair-code string + timeout
- *   whatsapp:pair:success → pairing succeeded
- *   whatsapp:pair:error   → pairing failed
- *
- * Exposes:
- *   - `qrCode`        raw QR data string (render with qrcode lib)
- *   - `pairCode`      8-char Crockford-Base32 code
- *   - `timeoutSecs`   seconds until the current code/QR expires
- *   - `phase`         "idle" | "waiting_qr" | "waiting_code" | "success" | "error"
- *   - `errorMessage`  set when phase === "error"
- *   - `requestCode`   call with a phone number to start pair-code flow
- *   - `reset`         clear state back to idle
+ * Takes a `deviceId` so the dialog can be opened for any account in the
+ * multi-account list. Pass `deviceId: null` when no account is selected
+ * (the hook is a no-op in that case).
  */
 
 import * as wa from "@/lib/whatsapp/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useReducer } from "react";
 import { clientKeys } from "./use-clients";
-import { waStateKeys } from "./use-whatsapp-state";
+import { waKeys } from "./use-whatsapp-state";
 
 // ---- State machine -------------------------------------------------------
 
@@ -82,11 +71,7 @@ function reducer(state: PairingState, action: PairingAction): PairingState {
     case "SUCCESS":
       return { ...initialState, phase: "success" };
     case "ERROR":
-      return {
-        ...state,
-        phase: "error",
-        errorMessage: action.message,
-      };
+      return { ...state, phase: "error", errorMessage: action.message };
     case "RESET":
       return initialState;
     default:
@@ -96,15 +81,16 @@ function reducer(state: PairingState, action: PairingAction): PairingState {
 
 // ---- Hook ----------------------------------------------------------------
 
-export function usePairing() {
+export function usePairing(deviceId: number | null) {
   const queryClient = useQueryClient();
   const [state, dispatch] = useReducer(reducer, initialState);
 
-  // Subscribe to all pairing events for the lifetime of the hook.
   useEffect(() => {
+    if (deviceId === null) return;
+
     const unlisteners: Array<() => void> = [];
 
-    wa.onQrCode((e) => {
+    wa.onQrCode(deviceId, (e) => {
       dispatch({
         type: "QR_RECEIVED",
         code: e.code,
@@ -112,7 +98,7 @@ export function usePairing() {
       });
     }).then((fn) => unlisteners.push(fn));
 
-    wa.onPairCode((e) => {
+    wa.onPairCode(deviceId, (e) => {
       dispatch({
         type: "PAIR_CODE_RECEIVED",
         code: e.code,
@@ -120,14 +106,14 @@ export function usePairing() {
       });
     }).then((fn) => unlisteners.push(fn));
 
-    wa.onPairSuccess(() => {
+    wa.onPairSuccess(deviceId, () => {
       dispatch({ type: "SUCCESS" });
-      // Refresh the client list and WA status so the dashboard updates.
-      queryClient.invalidateQueries({ queryKey: waStateKeys.status() });
+      queryClient.invalidateQueries({ queryKey: waKeys.accounts });
+      queryClient.invalidateQueries({ queryKey: waKeys.status(deviceId) });
       queryClient.invalidateQueries({ queryKey: clientKeys.lists() });
     }).then((fn) => unlisteners.push(fn));
 
-    wa.onPairError((e) => {
+    wa.onPairError(deviceId, (e) => {
       const msg =
         (e as any).reason ??
         (e as any).message ??
@@ -136,27 +122,23 @@ export function usePairing() {
     }).then((fn) => unlisteners.push(fn));
 
     return () => unlisteners.forEach((fn) => fn());
-  }, [queryClient]);
+  }, [deviceId, queryClient]);
 
-  // No countdown needed — the QR/code expires on the server side and
-  // wa-rs will emit a new whatsapp:pair:qr event automatically.
-
-  /**
-   * Request a pair code for the given phone number.
-   * The `whatsapp:pair:code` event will fire with the code once ready.
-   */
-  const requestCode = useCallback(async (phoneNumber: string) => {
-    dispatch({ type: "REQUESTING_CODE" });
-    try {
-      await wa.requestPairCode(phoneNumber);
-      // The code itself arrives via the whatsapp:pair:code event.
-    } catch (err: any) {
-      dispatch({
-        type: "ERROR",
-        message: err?.message ?? "Failed to request pair code.",
-      });
-    }
-  }, []);
+  const requestCode = useCallback(
+    async (phoneNumber: string) => {
+      if (deviceId === null) return;
+      dispatch({ type: "REQUESTING_CODE" });
+      try {
+        await wa.requestPairCode(deviceId, phoneNumber);
+      } catch (err: any) {
+        dispatch({
+          type: "ERROR",
+          message: err?.message ?? "Failed to request pair code.",
+        });
+      }
+    },
+    [deviceId],
+  );
 
   const reset = useCallback(() => dispatch({ type: "RESET" }), []);
 

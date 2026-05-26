@@ -244,6 +244,8 @@ function TabButton({ active, onClick, icon, label }: TabButtonProps) {
 export interface PairingDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The device ID to pair. Must be set before opening. */
+  deviceId: number | null;
   /** Called after a successful pairing so the parent can close/navigate. */
   onSuccess?: () => void;
 }
@@ -251,11 +253,12 @@ export interface PairingDialogProps {
 export function PairingDialog({
   open,
   onOpenChange,
+  deviceId,
   onSuccess,
 }: PairingDialogProps) {
   const [tab, setTab] = useState<"qr" | "code">("qr");
   const { phase, qrCode, pairCode, errorMessage, requestCode, reset } =
-    usePairing();
+    usePairing(deviceId);
 
   // Auto-close and call onSuccess when pairing succeeds.
   useEffect(() => {

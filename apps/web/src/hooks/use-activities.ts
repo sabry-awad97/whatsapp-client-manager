@@ -109,11 +109,18 @@ function applyFilters(
 // ============================================================================
 
 /**
- * Subscribe to all WhatsApp events and accumulate them as activities.
- * Call once near the root of the component tree.
+ * Subscribe to WhatsApp events for all running accounts and accumulate them
+ * as activities. Call once near the root of the component tree.
  */
 export function useActivityEventSubscription() {
   const queryClient = useQueryClient();
+
+  const runningDeviceIds: number[] = (() => {
+    const accounts = queryClient.getQueryData<
+      wa.AccountDto[]
+    >(["wa-accounts"]);
+    return (accounts ?? []).filter((a) => a.running).map((a) => a.deviceId);
+  })();
 
   function push(activity: MockActivity) {
     queryClient.setQueryData<MockActivity[]>(
@@ -127,132 +134,132 @@ export function useActivityEventSubscription() {
   }
 
   useEffect(() => {
+    if (runningDeviceIds.length === 0) return;
+
     const unlisteners: Array<() => void> = [];
 
-    // Connection state changes.
-    wa.onState((event) => {
-      switch (event.kind) {
-        case "connected":
-          push({
-            id: nextId(),
-            type: "client_connected",
-            title: "WhatsApp connected",
-            description: "The WhatsApp socket is now online.",
-            timestamp: new Date(),
-            metadata: { clientName: "WhatsApp Account" },
-          });
-          break;
-        case "disconnected":
-          push({
-            id: nextId(),
-            type: "client_disconnected",
-            title: "WhatsApp disconnected",
-            description: "The WhatsApp socket went offline.",
-            timestamp: new Date(),
-            metadata: { clientName: "WhatsApp Account" },
-          });
-          break;
-        case "logged_out":
-          push({
-            id: nextId(),
-            type: "client_disconnected",
-            title: "Logged out",
-            description: event.reason ?? "Session ended.",
-            timestamp: new Date(),
-            metadata: { clientName: "WhatsApp Account" },
-          });
-          break;
-        case "connect_failure":
-          push({
-            id: nextId(),
-            type: "error",
-            title: "Connection failed",
-            description: event.reason,
-            timestamp: new Date(),
-            metadata: { clientName: "WhatsApp Account" },
-          });
-          break;
-        case "temporary_ban":
-          push({
-            id: nextId(),
-            type: "error",
-            title: "Temporary ban",
-            description: `${event.reason} (expires in ${event.expiresInSecs}s)`,
-            timestamp: new Date(),
-            metadata: { clientName: "WhatsApp Account" },
-          });
-          break;
-      }
-    }).then((fn) => unlisteners.push(fn));
+    for (const deviceId of runningDeviceIds) {
+      const label = `Account ${deviceId}`;
 
-    // Incoming / outgoing messages.
-    wa.onMessage((event) => {
-      if (event.fromMe) {
+      wa.onState(deviceId, (event) => {
+        switch (event.kind) {
+          case "connected":
+            push({
+              id: nextId(),
+              type: "client_connected",
+              title: `${label} connected`,
+              description: "The WhatsApp socket is now online.",
+              timestamp: new Date(),
+              metadata: { clientName: label },
+            });
+            break;
+          case "disconnected":
+            push({
+              id: nextId(),
+              type: "client_disconnected",
+              title: `${label} disconnected`,
+              description: "The WhatsApp socket went offline.",
+              timestamp: new Date(),
+              metadata: { clientName: label },
+            });
+            break;
+          case "logged_out":
+            push({
+              id: nextId(),
+              type: "client_disconnected",
+              title: `${label} logged out`,
+              description: event.reason ?? "Session ended.",
+              timestamp: new Date(),
+              metadata: { clientName: label },
+            });
+            break;
+          case "connect_failure":
+            push({
+              id: nextId(),
+              type: "error",
+              title: "Connection failed",
+              description: event.reason,
+              timestamp: new Date(),
+              metadata: { clientName: label },
+            });
+            break;
+          case "temporary_ban":
+            push({
+              id: nextId(),
+              type: "error",
+              title: "Temporary ban",
+              description: `${event.reason} (expires in ${event.expiresInSecs}s)`,
+              timestamp: new Date(),
+              metadata: { clientName: label },
+            });
+            break;
+        }
+      }).then((fn) => unlisteners.push(fn));
+
+      wa.onMessage(deviceId, (event) => {
+        if (event.fromMe) {
+          push({
+            id: nextId(),
+            type: "message_sent",
+            title: "Message sent",
+            description: event.text ?? event.caption ?? "(media)",
+            timestamp: new Date(event.timestampMs),
+            metadata: { clientName: label, phoneNumber: event.chat },
+          });
+        } else {
+          push({
+            id: nextId(),
+            type: "message_delivered",
+            title: "Message received",
+            description: event.text ?? event.caption ?? "(media)",
+            timestamp: new Date(event.timestampMs),
+            metadata: {
+              clientName: event.pushName ?? event.sender,
+              phoneNumber: event.chat,
+            },
+          });
+        }
+      }).then((fn) => unlisteners.push(fn));
+
+      wa.onError(deviceId, (event) => {
         push({
           id: nextId(),
-          type: "message_sent",
-          title: "Message sent",
-          description: event.text ?? event.caption ?? "(media)",
-          timestamp: new Date(event.timestampMs),
-          metadata: {
-            clientName: "WhatsApp Account",
-            phoneNumber: event.chat,
-          },
+          type: "error",
+          title: "WhatsApp error",
+          description: event.message,
+          timestamp: new Date(),
+          metadata: { clientName: label },
         });
-      } else {
+      }).then((fn) => unlisteners.push(fn));
+
+      wa.onPairSuccess(deviceId, () => {
         push({
           id: nextId(),
-          type: "message_delivered",
-          title: "Message received",
-          description: event.text ?? event.caption ?? "(media)",
-          timestamp: new Date(event.timestampMs),
-          metadata: {
-            clientName: event.pushName ?? event.sender,
-            phoneNumber: event.chat,
-          },
+          type: "client_connected",
+          title: "Account paired",
+          description: `${label} successfully linked.`,
+          timestamp: new Date(),
+          metadata: { clientName: label },
         });
-      }
-    }).then((fn) => unlisteners.push(fn));
+      }).then((fn) => unlisteners.push(fn));
 
-    // Errors.
-    wa.onError((event) => {
-      push({
-        id: nextId(),
-        type: "error",
-        title: "WhatsApp error",
-        description: event.message,
-        timestamp: new Date(),
-        metadata: { clientName: "WhatsApp Account" },
-      });
-    }).then((fn) => unlisteners.push(fn));
-
-    // Pairing events.
-    wa.onPairSuccess(() => {
-      push({
-        id: nextId(),
-        type: "client_connected",
-        title: "Account paired",
-        description: "WhatsApp account successfully linked.",
-        timestamp: new Date(),
-        metadata: { clientName: "WhatsApp Account" },
-      });
-    }).then((fn) => unlisteners.push(fn));
-
-    wa.onPairError((event) => {
-      push({
-        id: nextId(),
-        type: "error",
-        title: "Pairing failed",
-        description: (event as any).reason ?? "Unknown pairing error.",
-        timestamp: new Date(),
-        metadata: { clientName: "WhatsApp Account" },
-      });
-    }).then((fn) => unlisteners.push(fn));
+      wa.onPairError(deviceId, (event) => {
+        push({
+          id: nextId(),
+          type: "error",
+          title: "Pairing failed",
+          description: (event as any).reason ?? "Unknown pairing error.",
+          timestamp: new Date(),
+          metadata: { clientName: label },
+        });
+      }).then((fn) => unlisteners.push(fn));
+    }
 
     return () => {
       unlisteners.forEach((fn) => fn());
     };
-  }, [queryClient]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queryClient, runningDeviceIds.join(",")]);
 }
 
 // ============================================================================

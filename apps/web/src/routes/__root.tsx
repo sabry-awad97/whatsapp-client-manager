@@ -7,7 +7,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Toaster } from "@/components/ui/sonner";
 import { useActivityEventSubscription } from "@/hooks/use-activities";
 import { useMessageEventSubscription } from "@/hooks/use-messages";
-import { useWaStatus } from "@/hooks/use-whatsapp-state";
+import { useWaAccounts } from "@/hooks/use-whatsapp-state";
 import type { QueryClient } from "@tanstack/react-query";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import {
@@ -49,12 +49,12 @@ function RootComponent() {
     select: (s) => s.isLoading,
   });
 
-  // Derive server status from the live WhatsApp connection state.
-  const { data: waStatus, isLoading: isLoadingWa } = useWaStatus();
+  // Derive server status from whether any account is connected.
+  const { data: accounts, isLoading: isLoadingAccounts } = useWaAccounts();
 
-  const serverStatus = isLoadingWa
+  const serverStatus = isLoadingAccounts
     ? "checking"
-    : waStatus?.connected
+    : accounts?.some((a) => a.connected)
       ? "online"
       : "offline";
 

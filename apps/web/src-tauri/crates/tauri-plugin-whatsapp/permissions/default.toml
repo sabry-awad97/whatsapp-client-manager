@@ -1,0 +1,18 @@
+# Default permission set granted to every app that uses this plugin.
+# Consumers can override this in their capabilities/default.json.
+"$schema" = "../../../node_modules/@tauri-apps/cli/schema/acl-manifests/tauri-plugin-whatsapp.json"
+
+[[permission]]
+identifier = "default"
+description = "Default permissions for tauri-plugin-whatsapp"
+commands.allow = [
+    "wa_list_accounts",
+    "wa_add_account",
+    "wa_remove_account",
+    "wa_status",
+    "wa_request_pair_code",
+    "wa_send_text_message",
+    "wa_mark_read",
+    "wa_set_presence",
+    "wa_disconnect",
+]
