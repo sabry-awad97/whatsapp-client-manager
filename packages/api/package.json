@@ -15,17 +15,12 @@
     "build": "tsdown"
   },
   "devDependencies": {
-    "tsdown": "0.15.6"
+    "tsdown": "0.22.0"
   },
   "peerDependencies": {
-    "typescript": "5.9.3"
+    "typescript": "6.0.3"
   },
   "dependencies": {
-    "@trpc/server": "11.6.0",
-    "@trpc/client": "11.6.0",
-    "dotenv": "17.2.3",
-    "zod": "4.1.12",
-    "@template-app/auth": "workspace:*",
-    "@template-app/db": "workspace:*"
+    "zod": "4.4.3"
   }
 }

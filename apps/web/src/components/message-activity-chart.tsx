@@ -1,74 +1,125 @@
+/**
+ * MessageActivityChart — 24-hour sent/delivered area chart.
+ *
+ * Data source: the live message cache from `useMessages`.
+ * Each incoming `whatsapp:message` event triggers a cache write in
+ * `useMessageEventSubscription` (mounted in __root.tsx), which invalidates
+ * the messages query, which causes this component to re-derive its buckets
+ * and re-render — no polling, no fake data.
+ *
+ * Bucket strategy: 24 one-hour slots ending at the current minute.
+ * Messages are counted into the slot that matches their `sentAt` hour.
+ * The current (rightmost) slot grows in real-time as messages arrive.
+ */
+
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
 } from "@/components/ui/chart";
+import { useMessages } from "@/hooks/use-messages";
 import { cn } from "@/lib/utils";
 import { Activity } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useMemo } from "react";
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
 
+// ---- Types ---------------------------------------------------------------
+
+interface Bucket {
+  time: string; // "HH:00"
+  sent: number;
+  delivered: number;
+}
+
+// ---- Helpers -------------------------------------------------------------
+
+/** Build 24 hourly buckets ending at the current hour. */
+function buildBuckets(now: Date): Bucket[] {
+  return Array.from({ length: 24 }, (_, i) => {
+    const d = new Date(now);
+    d.setHours(now.getHours() - (23 - i), 0, 0, 0);
+    return {
+      time: d.getHours().toString().padStart(2, "0") + ":00",
+      sent: 0,
+      delivered: 0,
+    };
+  });
+}
+
+/** Return the bucket index (0-23) for a given timestamp relative to `now`. */
+function bucketIndex(ts: Date, now: Date): number {
+  const diffMs = now.getTime() - ts.getTime();
+  const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
+  // diffHours === 0 → current hour → bucket 23
+  // diffHours === 23 → oldest hour → bucket 0
+  if (diffHours < 0 || diffHours > 23) return -1;
+  return 23 - diffHours;
+}
+
+// ---- Component -----------------------------------------------------------
+
 interface MessageActivityChartProps {
-  totalSent: number;
-  totalDelivered: number;
+  /** Passed from the parent for API compatibility; not used for rendering. */
+  totalSent?: number;
+  totalDelivered?: number;
   className?: string;
 }
 
-export function MessageActivityChart({
-  totalSent,
-  totalDelivered,
-  className,
-}: MessageActivityChartProps) {
-  const [chartData, setChartData] = useState<
-    Array<{ time: string; sent: number; delivered: number }>
-  >([]);
+export function MessageActivityChart({ className }: MessageActivityChartProps) {
+  // Pull the full unfiltered message list from the live cache.
+  // This query is invalidated by useMessageEventSubscription on every
+  // incoming message, so the chart updates in real-time.
+  const { data: messages = [] } = useMessages();
 
-  // Define colors for light and dark themes
-  const sentColor = {
-    light: "oklch(0.646 0.222 41.116)", // Orange
-    dark: "oklch(0.828 0.189 84.429)", // Bright yellow-orange
-  };
-
-  const deliveredColor = {
-    light: "oklch(0.488 0.243 264.376)", // Purple
-    dark: "oklch(0.696 0.17 162.48)", // Cyan
-  };
-
-  useEffect(() => {
-    // Generate hourly data for the last 24 hours with realistic patterns
-    const data = [];
+  const chartData = useMemo<Bucket[]>(() => {
     const now = new Date();
+    const buckets = buildBuckets(now);
 
-    for (let i = 23; i >= 0; i--) {
-      const hour = new Date(now.getTime() - i * 60 * 60 * 1000);
-      const hourLabel = hour.getHours().toString().padStart(2, "0") + ":00";
+    for (const msg of messages) {
+      const idx = bucketIndex(msg.sentAt, now);
+      if (idx === -1) continue;
 
-      // Simulate realistic message patterns (higher during business hours)
-      const isBusinessHours = hour.getHours() >= 9 && hour.getHours() <= 18;
-      const baseActivity = isBusinessHours ? 50 : 20;
-      const variance = Math.random() * 30;
+      if (msg.fromMe) {
+        buckets[idx].sent += 1;
+      } else {
+        // Incoming messages count as "delivered" from our perspective.
+        buckets[idx].delivered += 1;
+      }
 
-      const sent = Math.floor(baseActivity + variance);
-      const delivered = Math.floor(sent * (0.92 + Math.random() * 0.06)); // 92-98% delivery rate
-
-      data.push({
-        time: hourLabel,
-        sent,
-        delivered,
-      });
+      // A message with status delivered/read also increments delivered.
+      if (msg.fromMe && (msg.status === "delivered" || msg.status === "read")) {
+        buckets[idx].delivered += 1;
+      }
     }
 
-    setChartData(data);
-  }, [totalSent, totalDelivered]);
+    return buckets;
+  }, [messages]);
+
+  const totalSent = chartData.reduce((s, b) => s + b.sent, 0);
+  const totalDelivered = chartData.reduce((s, b) => s + b.delivered, 0);
 
   return (
     <Card className={cn("shadow-sm", className)}>
       <CardHeader className="pb-3">
-        <CardTitle className="text-base flex items-center gap-2">
-          <Activity className="h-4 w-4 text-primary" />
-          Message Activity (24h)
-        </CardTitle>
+        <div className="flex items-center justify-between">
+          <CardTitle className="text-base flex items-center gap-2">
+            <Activity className="h-4 w-4 text-primary" />
+            Message Activity (24h)
+          </CardTitle>
+          <div className="flex items-center gap-4 text-xs text-muted-foreground">
+            <span>
+              <span className="font-semibold text-foreground">{totalSent}</span>{" "}
+              sent
+            </span>
+            <span>
+              <span className="font-semibold text-foreground">
+                {totalDelivered}
+              </span>{" "}
+              delivered
+            </span>
+          </div>
+        </div>
       </CardHeader>
       <CardContent className="pt-0">
         <ChartContainer
@@ -76,15 +127,15 @@ export function MessageActivityChart({
             sent: {
               label: "Sent",
               theme: {
-                light: "oklch(0.646 0.222 41.116)", // Orange
-                dark: "oklch(0.828 0.189 84.429)", // Bright yellow-orange
+                light: "oklch(0.646 0.222 41.116)",
+                dark: "oklch(0.828 0.189 84.429)",
               },
             },
             delivered: {
               label: "Delivered",
               theme: {
-                light: "oklch(0.488 0.243 264.376)", // Purple
-                dark: "oklch(0.696 0.17 162.48)", // Cyan
+                light: "oklch(0.488 0.243 264.376)",
+                dark: "oklch(0.696 0.17 162.48)",
               },
             },
           }}
@@ -128,12 +179,16 @@ export function MessageActivityChart({
               fontSize={12}
               tickLine={false}
               axisLine={false}
+              // Show every 4th label to avoid crowding.
+              interval={3}
             />
             <YAxis
               stroke="hsl(var(--muted-foreground))"
               fontSize={12}
               tickLine={false}
               axisLine={false}
+              allowDecimals={false}
+              width={28}
             />
             <ChartTooltip content={<ChartTooltipContent />} />
             <Area
@@ -143,6 +198,7 @@ export function MessageActivityChart({
               fillOpacity={1}
               fill="url(#colorSent)"
               strokeWidth={2}
+              isAnimationActive={false}
             />
             <Area
               type="monotone"
@@ -151,6 +207,7 @@ export function MessageActivityChart({
               fillOpacity={1}
               fill="url(#colorDelivered)"
               strokeWidth={2}
+              isAnimationActive={false}
             />
           </AreaChart>
         </ChartContainer>

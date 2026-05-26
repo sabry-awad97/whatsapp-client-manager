@@ -1,52 +1,35 @@
 import { DataFetchError, ErrorBoundary } from "@/components/error-boundary";
-import type { Metric } from "@/components/live-metrics";
 import { DashboardSkeleton } from "@/components/loading-skeleton";
+import { PairingDialog } from "@/components/pairing-dialog";
 import { StatsOverview, type Stat } from "@/components/stats-overview";
 import type { ClientStatusItem } from "@/components/status-monitor";
 import { TooltipIconButton } from "@/components/tooltip-icon-button";
+import { Button } from "@/components/ui/button";
 import { useActivities } from "@/hooks/use-activities";
 import { useClients } from "@/hooks/use-clients";
 import { useMetrics } from "@/hooks/use-metrics";
+import { usePerformanceSparklines } from "@/hooks/use-performance-sparklines";
 import { useWaStatus } from "@/hooks/use-whatsapp-state";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   CheckCircle2,
+  Link2,
   Phone,
   RefreshCw,
   Send,
-  TrendingUp,
-  Users,
   XCircle,
-  Zap,
 } from "lucide-react";
-import { lazy, Suspense, useCallback, useMemo } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 
 // ============================================================================
-// CHART DATA HELPER
-// Generates simple sparkline data for the live-metrics cards.
-// No longer depends on mock data — just produces a plausible curve.
-// ============================================================================
-
-function generateSparkline(
-  points: number,
-  trend: "up" | "down" | "stable",
-  base = 50,
-): Array<{ value: number }> {
-  let v = base;
-  return Array.from({ length: points }, () => {
-    const delta =
-      trend === "up"
-        ? Math.random() * 5
-        : trend === "down"
-          ? -Math.random() * 5
-          : (Math.random() - 0.5) * 4;
-    v = Math.max(0, v + delta);
-    return { value: Math.round(v) };
-  });
-}
-
-// ============================================================================
-// CODE SPLITTING - Lazy load heavy components
+// LAZY COMPONENTS
 // ============================================================================
 
 const LiveMetrics = lazy(() =>
@@ -73,7 +56,6 @@ const ActivityFeed = lazy(() =>
   })),
 );
 
-// Skeleton fallbacks for lazy components
 const MetricsSkeleton = () => (
   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
     {Array.from({ length: 4 }).map((_, i) => (
@@ -90,6 +72,10 @@ const MonitorSkeleton = () => (
   <div className="h-[500px] bg-muted animate-pulse rounded-lg" />
 );
 
+// ============================================================================
+// ROUTE
+// ============================================================================
+
 export const Route = createFileRoute("/")({
   component: () => (
     <ErrorBoundary>
@@ -99,8 +85,20 @@ export const Route = createFileRoute("/")({
 });
 
 function HomeComponent() {
-  // WhatsApp connection status (replaces the old trpc.healthCheck).
-  const { isLoading: isLoadingWa, refetch: refetchWa } = useWaStatus();
+  const [pairingOpen, setPairingOpen] = useState(false);
+
+  const {
+    data: waStatus,
+    isLoading: isLoadingWa,
+    refetch: refetchWa,
+  } = useWaStatus();
+
+  // Auto-open the pairing dialog on first load when the account is not paired.
+  useEffect(() => {
+    if (!isLoadingWa && waStatus && !waStatus.paired) {
+      setPairingOpen(true);
+    }
+  }, [isLoadingWa, waStatus]);
 
   const {
     data: clients,
@@ -184,54 +182,7 @@ function HomeComponent() {
     ],
   );
 
-  const liveMetrics: Metric[] = useMemo(
-    () => [
-      {
-        label: "Messages/Hour",
-        value: totalSent > 0 ? Math.round(totalSent / 24) : "—",
-        icon: Zap,
-        color: "text-info",
-        bgColor: "bg-info/10",
-        chartData: generateSparkline(
-          20,
-          "up",
-          totalSent > 0 ? totalSent / 24 : 10,
-        ),
-        chartType: "area",
-      },
-      {
-        label: "Active Accounts",
-        value: connectedClients,
-        icon: Users,
-        color: "text-success",
-        bgColor: "bg-success/10",
-        chartData: generateSparkline(
-          20,
-          connectedClients > 0 ? "up" : "stable",
-        ),
-        chartType: "line",
-      },
-      {
-        label: "Success Rate",
-        value: totalSent > 0 ? `${deliveryRate}%` : "—",
-        icon: TrendingUp,
-        color: "text-chart-1",
-        bgColor: "bg-chart-1/10",
-        chartData: generateSparkline(20, "stable", deliveryRate),
-        chartType: "area",
-      },
-      {
-        label: "Failed Messages",
-        value: totalFailed,
-        icon: XCircle,
-        color: "text-warning",
-        bgColor: "bg-warning/10",
-        chartData: generateSparkline(20, "down", totalFailed),
-        chartType: "line",
-      },
-    ],
-    [connectedClients, deliveryRate, totalSent, totalFailed],
-  );
+  const liveMetrics = usePerformanceSparklines();
 
   const clientStatusItems: ClientStatusItem[] = useMemo(
     () =>
@@ -249,7 +200,6 @@ function HomeComponent() {
     console.log("Client clicked:", client);
   }, []);
 
-  // Show skeleton only on the very first load (no data in cache yet).
   const isInitialLoading =
     isLoadingWa || isLoadingClients || isLoadingActivities || isLoadingMetrics;
 
@@ -259,6 +209,16 @@ function HomeComponent() {
 
   return (
     <div className="flex flex-col gap-0">
+      {/* Pairing dialog */}
+      <PairingDialog
+        open={pairingOpen}
+        onOpenChange={setPairingOpen}
+        onSuccess={() => {
+          refetchWa();
+          refetchClients();
+        }}
+      />
+
       {/* Toolbar */}
       <div className="border-b bg-gradient-to-r from-background to-muted/20">
         <div className="flex items-center justify-between p-4">
@@ -272,6 +232,17 @@ function HomeComponent() {
             </p>
           </div>
           <div className="flex items-center gap-2">
+            {/* Show "Link Account" when not paired */}
+            {waStatus && !waStatus.paired && (
+              <Button
+                size="sm"
+                className="h-9 gap-2"
+                onClick={() => setPairingOpen(true)}
+              >
+                <Link2 className="h-4 w-4" />
+                Link Account
+              </Button>
+            )}
             <TooltipIconButton
               tooltip="Refresh all data"
               variant="outline"

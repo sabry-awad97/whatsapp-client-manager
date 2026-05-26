@@ -310,3 +310,15 @@ export function useClientManagement(filters?: ClientFilters) {
     isDeleting: deleteMutation.isPending,
   };
 }
+
+/** Total number of clients (always 0 or 1 in single-account mode). */
+export function useClientsCount() {
+  const { data } = useClients();
+  return { data: data?.length ?? 0 };
+}
+
+/** Number of currently connected clients. */
+export function useConnectedClientsCount() {
+  const { data } = useClients();
+  return { data: data?.filter((c) => c.status === "connected").length ?? 0 };
+}
