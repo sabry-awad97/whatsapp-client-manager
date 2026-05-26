@@ -1,19 +1,13 @@
-import {
-  DataFetchError,
-  ErrorBoundary,
-  NetworkError,
-} from "@/components/error-boundary";
+import { DataFetchError, ErrorBoundary } from "@/components/error-boundary";
 import type { Metric } from "@/components/live-metrics";
 import { DashboardSkeleton } from "@/components/loading-skeleton";
 import { StatsOverview, type Stat } from "@/components/stats-overview";
 import type { ClientStatusItem } from "@/components/status-monitor";
 import { TooltipIconButton } from "@/components/tooltip-icon-button";
-import { generateChartData } from "@/domain/mocks";
 import { useActivities } from "@/hooks/use-activities";
 import { useClients } from "@/hooks/use-clients";
 import { useMetrics } from "@/hooks/use-metrics";
-import { trpc } from "@/utils/trpc";
-import { useQuery } from "@tanstack/react-query";
+import { useWaStatus } from "@/hooks/use-whatsapp-state";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   CheckCircle2,
@@ -28,31 +22,55 @@ import {
 import { lazy, Suspense, useCallback, useMemo } from "react";
 
 // ============================================================================
+// CHART DATA HELPER
+// Generates simple sparkline data for the live-metrics cards.
+// No longer depends on mock data — just produces a plausible curve.
+// ============================================================================
+
+function generateSparkline(
+  points: number,
+  trend: "up" | "down" | "stable",
+  base = 50,
+): Array<{ value: number }> {
+  let v = base;
+  return Array.from({ length: points }, () => {
+    const delta =
+      trend === "up"
+        ? Math.random() * 5
+        : trend === "down"
+          ? -Math.random() * 5
+          : (Math.random() - 0.5) * 4;
+    v = Math.max(0, v + delta);
+    return { value: Math.round(v) };
+  });
+}
+
+// ============================================================================
 // CODE SPLITTING - Lazy load heavy components
 // ============================================================================
 
 const LiveMetrics = lazy(() =>
   import("@/components/live-metrics").then((mod) => ({
     default: mod.LiveMetrics,
-  }))
+  })),
 );
 
 const MessageActivityChart = lazy(() =>
   import("@/components/message-activity-chart").then((mod) => ({
     default: mod.MessageActivityChart,
-  }))
+  })),
 );
 
 const StatusMonitor = lazy(() =>
   import("@/components/status-monitor").then((mod) => ({
     default: mod.StatusMonitor,
-  }))
+  })),
 );
 
 const ActivityFeed = lazy(() =>
   import("@/components/activity-feed").then((mod) => ({
     default: mod.ActivityFeed,
-  }))
+  })),
 );
 
 // Skeleton fallbacks for lazy components
@@ -81,7 +99,9 @@ export const Route = createFileRoute("/")({
 });
 
 function HomeComponent() {
-  // Fetch data using TanStack Query hooks with refetch capabilities
+  // WhatsApp connection status (replaces the old trpc.healthCheck).
+  const { isLoading: isLoadingWa, refetch: refetchWa } = useWaStatus();
+
   const {
     data: clients,
     isLoading: isLoadingClients,
@@ -104,31 +124,29 @@ function HomeComponent() {
   } = useMetrics();
 
   // ============================================================================
-  // MEMOIZATION - Optimize expensive calculations
+  // MEMOIZATION
   // ============================================================================
 
-  // Extract metrics with safe defaults
   const {
     connectedClients = 0,
     totalSent = 0,
     totalDelivered = 0,
     totalFailed = 0,
     deliveryRate = 0,
-  } = metrics || {};
+  } = metrics ?? {};
 
-  // Memoize stats array - only recalculate when metrics change
   const stats: Stat[] = useMemo(
     () => [
       {
         label: "Active Clients",
         value: connectedClients,
-        total: clients?.length || 0,
+        total: clients?.length ?? 0,
         icon: Phone,
         color: "text-success",
         bgColor: "bg-success/10",
         trend: connectedClients > 0 ? "up" : "neutral",
-        trendText: "+3",
-        trendLabel: "this week",
+        trendText: connectedClients > 0 ? "Online" : "Offline",
+        trendLabel: "now",
       },
       {
         label: "Messages Sent",
@@ -136,14 +154,12 @@ function HomeComponent() {
         icon: Send,
         color: "text-info",
         bgColor: "bg-info/10",
-        trend: "up",
-        trendText: "+24%",
-        trendLabel: "from yesterday",
+        trend: totalSent > 0 ? "up" : "neutral",
       },
       {
         label: "Delivered",
         value: totalDelivered.toLocaleString(),
-        subtitle: `${deliveryRate}% rate`,
+        subtitle: totalSent > 0 ? `${deliveryRate}% rate` : "No messages yet",
         icon: CheckCircle2,
         color: "text-success",
         bgColor: "bg-success/10",
@@ -165,110 +181,85 @@ function HomeComponent() {
       totalFailed,
       deliveryRate,
       clients,
-    ]
+    ],
   );
 
-  // Memoize live metrics - only recalculate when dependencies change
   const liveMetrics: Metric[] = useMemo(
     () => [
       {
         label: "Messages/Hour",
-        value: "342",
-        change: 15.3,
-        changeLabel: "vs last hour",
+        value: totalSent > 0 ? Math.round(totalSent / 24) : "—",
         icon: Zap,
         color: "text-info",
         bgColor: "bg-info/10",
-        chartData: generateChartData(20, "up"),
+        chartData: generateSparkline(
+          20,
+          "up",
+          totalSent > 0 ? totalSent / 24 : 10,
+        ),
         chartType: "area",
       },
       {
-        label: "Active Users",
+        label: "Active Accounts",
         value: connectedClients,
-        change: 12.5,
-        changeLabel: "this week",
         icon: Users,
         color: "text-success",
         bgColor: "bg-success/10",
-        chartData: generateChartData(20, "up"),
+        chartData: generateSparkline(
+          20,
+          connectedClients > 0 ? "up" : "stable",
+        ),
         chartType: "line",
       },
       {
         label: "Success Rate",
-        value: `${deliveryRate}%`,
-        change: 2.1,
-        changeLabel: "improvement",
+        value: totalSent > 0 ? `${deliveryRate}%` : "—",
         icon: TrendingUp,
         color: "text-chart-1",
         bgColor: "bg-chart-1/10",
-        chartData: generateChartData(20, "stable"),
+        chartData: generateSparkline(20, "stable", deliveryRate),
         chartType: "area",
       },
       {
-        label: "Avg Response Time",
-        value: "1.2s",
-        change: -8.4,
-        changeLabel: "faster",
-        icon: Zap,
+        label: "Failed Messages",
+        value: totalFailed,
+        icon: XCircle,
         color: "text-warning",
         bgColor: "bg-warning/10",
-        chartData: generateChartData(20, "down"),
+        chartData: generateSparkline(20, "down", totalFailed),
         chartType: "line",
       },
     ],
-    [connectedClients, deliveryRate]
+    [connectedClients, deliveryRate, totalSent, totalFailed],
   );
 
-  // Memoize client status items - only recalculate when clients change
   const clientStatusItems: ClientStatusItem[] = useMemo(
     () =>
-      (clients || []).map((client) => ({
+      (clients ?? []).map((client) => ({
         id: client.id,
         name: client.name,
         phoneNumber: client.phoneNumber,
         status: client.status,
         lastConnected: client.lastConnected,
       })),
-    [clients]
+    [clients],
   );
 
-  // Memoize event handlers to prevent unnecessary re-renders
   const handleClientClick = useCallback((client: ClientStatusItem) => {
     console.log("Client clicked:", client);
   }, []);
 
-  const {
-    data: healthData,
-    isLoading: isLoadingHealth,
-    isError: isErrorHealth,
-    refetch: refetchHealth,
-  } = useQuery(
-    trpc.healthCheck.queryOptions(undefined, {
-      refetchInterval: 30000,
-      retry: false,
-    })
-  );
-
-  // Determine overall loading state
+  // Show skeleton only on the very first load (no data in cache yet).
   const isInitialLoading =
-    isLoadingHealth ||
-    isLoadingClients ||
-    isLoadingActivities ||
-    isLoadingMetrics;
+    isLoadingWa || isLoadingClients || isLoadingActivities || isLoadingMetrics;
 
-  // Show skeleton only on initial load (when no data exists yet)
   if (isInitialLoading && !clients && !activities && !metrics) {
     return <DashboardSkeleton />;
   }
 
-  // Handle server connection error only if no data available
-  if (isErrorHealth && !healthData) {
-    return <NetworkError onRetry={() => refetchHealth()} />;
-  }
-
   return (
     <div className="flex flex-col gap-0">
-      {/* Professional Toolbar */}
+      {/* Toolbar */}
       <div className="border-b bg-gradient-to-r from-background to-muted/20">
         <div className="flex items-center justify-between p-4">
           <div className="space-y-1">
@@ -287,7 +278,7 @@ function HomeComponent() {
               size="sm"
               className="h-9 px-3 gap-2"
               onClick={() => {
-                refetchHealth();
+                refetchWa();
                 refetchClients();
                 refetchActivities();
                 refetchMetrics();
@@ -302,7 +293,7 @@ function HomeComponent() {
 
       {/* Main Content */}
       <div className="p-4 space-y-6 pb-6">
-        {/* Top Section: Key Metrics */}
+        {/* Overview */}
         <section className="space-y-4">
           <div className="flex items-center justify-between">
             <div>
@@ -324,7 +315,7 @@ function HomeComponent() {
           )}
         </section>
 
-        {/* Middle Section: Live Metrics */}
+        {/* Performance Metrics */}
         <section className="space-y-4">
           <div>
             <h2 className="text-lg font-semibold text-foreground mb-1">
@@ -339,7 +330,7 @@ function HomeComponent() {
           </Suspense>
         </section>
 
-        {/* Bottom Section: Activity & Monitoring */}
+        {/* Activity & Monitoring */}
         <section className="space-y-4">
           <div>
             <h2 className="text-lg font-semibold text-foreground mb-1">
@@ -350,7 +341,6 @@ function HomeComponent() {
             </p>
           </div>
           <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
-            {/* Left Column: Chart and Status */}
             <div className="xl:col-span-2 space-y-4">
               {isErrorMetrics ? (
                 <DataFetchError
@@ -379,7 +369,6 @@ function HomeComponent() {
                 </Suspense>
               )}
             </div>
-            {/* Right Column: Activity Feed */}
             {isErrorActivities ? (
               <DataFetchError
                 resource="activities"
@@ -387,7 +376,7 @@ function HomeComponent() {
               />
             ) : (
               <Suspense fallback={<MonitorSkeleton />}>
-                <ActivityFeed activities={activities || []} />
+                <ActivityFeed activities={activities ?? []} />
               </Suspense>
             )}
           </div>

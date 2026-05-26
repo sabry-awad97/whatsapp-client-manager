@@ -5,10 +5,44 @@
  * with caching and automatic recalculation.
  */
 
-import { calculateMetrics, type MockMetrics } from "@/domain/mocks";
 import { useQuery } from "@tanstack/react-query";
 import { useClients } from "./use-clients";
 import { useMessages } from "./use-messages";
+import type { MockClient } from "./use-clients";
+
+// ---- Inline metrics calculation (was in domain/mocks) ----------------------
+
+export interface MockMetrics {
+  totalSent: number;
+  totalDelivered: number;
+  totalFailed: number;
+  deliveryRate: number;
+  connectedClients: number;
+  totalClients: number;
+}
+
+function calculateMetrics(clients: MockClient[]): MockMetrics {
+  const connectedClients = clients.filter(
+    (c) => c.status === "connected",
+  ).length;
+  const totalSent = clients.reduce((sum, c) => sum + c.messagesSent, 0);
+  const totalDelivered = clients.reduce(
+    (sum, c) => sum + c.messagesDelivered,
+    0,
+  );
+  const totalFailed = clients.reduce((sum, c) => sum + c.messagesFailed, 0);
+  const deliveryRate =
+    totalSent > 0 ? Math.round((totalDelivered / totalSent) * 100) : 0;
+
+  return {
+    totalSent,
+    totalDelivered,
+    totalFailed,
+    deliveryRate,
+    connectedClients,
+    totalClients: clients.length,
+  };
+}
 
 // ============================================================================
 // QUERY KEYS

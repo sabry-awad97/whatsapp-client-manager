@@ -24,6 +24,7 @@
     "@tanstack/react-form": "^1.23.5",
     "@tanstack/react-query": "^5.90.2",
     "@tanstack/react-router": "^1.132.41",
+    "@tauri-apps/api": "^2.11.0",
     "@template-app/api": "workspace:*",
     "@template-app/auth": "workspace:*",
     "@template-app/db": "workspace:*",

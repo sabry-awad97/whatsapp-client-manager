@@ -1,14 +1,44 @@
 /**
- * Custom Hook for Activity Management with TanStack Query
+ * Activity Feed Hook — live WhatsApp backend
  *
- * Provides read operations for activity feed with filtering,
- * caching, and automatic refetching.
+ * Activities are derived from WhatsApp events:
+ *   - `whatsapp:state`   → client_connected / client_disconnected
+ *   - `whatsapp:message` → message_sent (fromMe) / message_delivered (incoming)
+ *   - `whatsapp:error`   → error
+ *   - `whatsapp:pair:*`  → info
+ *
+ * The `MockActivity` shape is preserved so `ActivityFeed` needs no changes.
  */
 
+import * as wa from "@/lib/whatsapp/client";
 import type { ActivityType } from "@/components/activity-feed";
-import { type MockActivity } from "@/domain/mocks";
-import { mockActivities } from "@/domain/mocks/mock-data";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
+
+// ============================================================================
+// TYPES  (kept compatible with the old mock shape)
+// ============================================================================
+
+export interface MockActivity {
+  id: string;
+  type: ActivityType;
+  title: string;
+  description?: string;
+  timestamp: Date;
+  metadata?: {
+    clientName?: string;
+    phoneNumber?: string;
+    [key: string]: string | number | undefined;
+  };
+}
+
+export interface ActivityFilters {
+  type?: ActivityType;
+  clientName?: string;
+  dateFrom?: Date;
+  dateTo?: Date;
+  limit?: number;
+}
 
 // ============================================================================
 // QUERY KEYS
@@ -26,194 +56,265 @@ export const activityKeys = {
   byType: (type: ActivityType) => [...activityKeys.all, "type", type] as const,
 };
 
+// Internal raw cache key.
+const RAW_ACTIVITIES_KEY = ["activities", "__raw"] as const;
+
+// Maximum number of activities to keep in memory.
+const MAX_ACTIVITIES = 200;
+
 // ============================================================================
-// TYPES
+// HELPERS
 // ============================================================================
 
-export interface ActivityFilters {
-  type?: ActivityType;
-  clientName?: string;
-  dateFrom?: Date;
-  dateTo?: Date;
-  limit?: number;
+let _activityCounter = 0;
+function nextId(): string {
+  return `wa-activity-${Date.now()}-${++_activityCounter}`;
 }
 
-// ============================================================================
-// API SIMULATION FUNCTIONS
-// ============================================================================
-
-/**
- * Simulates fetching activities from API
- */
-async function fetchActivities(
+function applyFilters(
+  activities: MockActivity[],
   filters?: ActivityFilters,
-): Promise<MockActivity[]> {
-  // Simulate network delay
-  await new Promise((resolve) => setTimeout(resolve, 200));
+): MockActivity[] {
+  let result = [...activities];
 
-  let activities = [...mockActivities];
-
-  // Apply filters
   if (filters?.type) {
-    activities = activities.filter((a) => a.type === filters.type);
+    result = result.filter((a) => a.type === filters.type);
   }
-
   if (filters?.clientName) {
-    const clientNameLower = filters.clientName.toLowerCase();
-    activities = activities.filter((a) =>
-      a.metadata?.clientName?.toLowerCase().includes(clientNameLower),
+    const q = filters.clientName.toLowerCase();
+    result = result.filter((a) =>
+      a.metadata?.clientName?.toLowerCase().includes(q),
     );
   }
-
   if (filters?.dateFrom) {
-    const dateFrom = filters.dateFrom;
-    activities = activities.filter((a) => a.timestamp >= dateFrom);
+    const from = filters.dateFrom;
+    result = result.filter((a) => a.timestamp >= from);
   }
-
   if (filters?.dateTo) {
-    const dateTo = filters.dateTo;
-    activities = activities.filter((a) => a.timestamp <= dateTo);
+    const to = filters.dateTo;
+    result = result.filter((a) => a.timestamp <= to);
   }
 
-  // Sort by most recent first
-  activities.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
+  result.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
 
-  // Apply limit
   if (filters?.limit && filters.limit > 0) {
-    activities = activities.slice(0, filters.limit);
+    result = result.slice(0, filters.limit);
   }
 
-  return activities;
-}
-
-/**
- * Simulates fetching a single activity
- */
-async function fetchActivity(id: string): Promise<MockActivity | null> {
-  await new Promise((resolve) => setTimeout(resolve, 150));
-  return mockActivities.find((a) => a.id === id) || null;
-}
-
-/**
- * Simulates fetching activities for a specific client
- */
-async function fetchActivitiesByClient(
-  clientName: string,
-): Promise<MockActivity[]> {
-  await new Promise((resolve) => setTimeout(resolve, 200));
-  return mockActivities.filter(
-    (a) => a.metadata?.clientName?.toLowerCase() === clientName.toLowerCase(),
-  );
-}
-
-/**
- * Simulates fetching activities by type
- */
-async function fetchActivitiesByType(
-  type: ActivityType,
-): Promise<MockActivity[]> {
-  await new Promise((resolve) => setTimeout(resolve, 200));
-  return mockActivities.filter((a) => a.type === type);
-}
-
-/**
- * Simulates fetching recent activities
- */
-async function fetchRecentActivities(
-  limit: number = 10,
-): Promise<MockActivity[]> {
-  await new Promise((resolve) => setTimeout(resolve, 150));
-  return [...mockActivities]
-    .sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime())
-    .slice(0, limit);
+  return result;
 }
 
 // ============================================================================
-// CUSTOM HOOKS
+// EVENT SUBSCRIPTION
 // ============================================================================
 
 /**
- * Hook to fetch all activities with optional filters
+ * Subscribe to all WhatsApp events and accumulate them as activities.
+ * Call once near the root of the component tree.
  */
+export function useActivityEventSubscription() {
+  const queryClient = useQueryClient();
+
+  function push(activity: MockActivity) {
+    queryClient.setQueryData<MockActivity[]>(
+      RAW_ACTIVITIES_KEY,
+      (prev = []) => {
+        const next = [activity, ...prev];
+        return next.slice(0, MAX_ACTIVITIES);
+      },
+    );
+    queryClient.invalidateQueries({ queryKey: activityKeys.lists() });
+  }
+
+  useEffect(() => {
+    const unlisteners: Array<() => void> = [];
+
+    // Connection state changes.
+    wa.onState((event) => {
+      switch (event.kind) {
+        case "connected":
+          push({
+            id: nextId(),
+            type: "client_connected",
+            title: "WhatsApp connected",
+            description: "The WhatsApp socket is now online.",
+            timestamp: new Date(),
+            metadata: { clientName: "WhatsApp Account" },
+          });
+          break;
+        case "disconnected":
+          push({
+            id: nextId(),
+            type: "client_disconnected",
+            title: "WhatsApp disconnected",
+            description: "The WhatsApp socket went offline.",
+            timestamp: new Date(),
+            metadata: { clientName: "WhatsApp Account" },
+          });
+          break;
+        case "logged_out":
+          push({
+            id: nextId(),
+            type: "client_disconnected",
+            title: "Logged out",
+            description: event.reason ?? "Session ended.",
+            timestamp: new Date(),
+            metadata: { clientName: "WhatsApp Account" },
+          });
+          break;
+        case "connect_failure":
+          push({
+            id: nextId(),
+            type: "error",
+            title: "Connection failed",
+            description: event.reason,
+            timestamp: new Date(),
+            metadata: { clientName: "WhatsApp Account" },
+          });
+          break;
+        case "temporary_ban":
+          push({
+            id: nextId(),
+            type: "error",
+            title: "Temporary ban",
+            description: `${event.reason} (expires in ${event.expiresInSecs}s)`,
+            timestamp: new Date(),
+            metadata: { clientName: "WhatsApp Account" },
+          });
+          break;
+      }
+    }).then((fn) => unlisteners.push(fn));
+
+    // Incoming / outgoing messages.
+    wa.onMessage((event) => {
+      if (event.fromMe) {
+        push({
+          id: nextId(),
+          type: "message_sent",
+          title: "Message sent",
+          description: event.text ?? event.caption ?? "(media)",
+          timestamp: new Date(event.timestampMs),
+          metadata: {
+            clientName: "WhatsApp Account",
+            phoneNumber: event.chat,
+          },
+        });
+      } else {
+        push({
+          id: nextId(),
+          type: "message_delivered",
+          title: "Message received",
+          description: event.text ?? event.caption ?? "(media)",
+          timestamp: new Date(event.timestampMs),
+          metadata: {
+            clientName: event.pushName ?? event.sender,
+            phoneNumber: event.chat,
+          },
+        });
+      }
+    }).then((fn) => unlisteners.push(fn));
+
+    // Errors.
+    wa.onError((event) => {
+      push({
+        id: nextId(),
+        type: "error",
+        title: "WhatsApp error",
+        description: event.message,
+        timestamp: new Date(),
+        metadata: { clientName: "WhatsApp Account" },
+      });
+    }).then((fn) => unlisteners.push(fn));
+
+    // Pairing events.
+    wa.onPairSuccess(() => {
+      push({
+        id: nextId(),
+        type: "client_connected",
+        title: "Account paired",
+        description: "WhatsApp account successfully linked.",
+        timestamp: new Date(),
+        metadata: { clientName: "WhatsApp Account" },
+      });
+    }).then((fn) => unlisteners.push(fn));
+
+    wa.onPairError((event) => {
+      push({
+        id: nextId(),
+        type: "error",
+        title: "Pairing failed",
+        description: (event as any).reason ?? "Unknown pairing error.",
+        timestamp: new Date(),
+        metadata: { clientName: "WhatsApp Account" },
+      });
+    }).then((fn) => unlisteners.push(fn));
+
+    return () => {
+      unlisteners.forEach((fn) => fn());
+    };
+  }, [queryClient]);
+}
+
+// ============================================================================
+// HOOKS
+// ============================================================================
+
 export function useActivities(filters?: ActivityFilters) {
+  const queryClient = useQueryClient();
+
   return useQuery({
     queryKey: activityKeys.list(filters),
-    queryFn: () => fetchActivities(filters),
-    staleTime: 30000, // Consider data fresh for 30 seconds
-    gcTime: 5 * 60 * 1000, // Keep in cache for 5 minutes
-    refetchInterval: 10000, // Auto-refetch every 10 seconds for updates
+    queryFn: (): MockActivity[] => {
+      const raw =
+        queryClient.getQueryData<MockActivity[]>(RAW_ACTIVITIES_KEY) ?? [];
+      return applyFilters(raw, filters);
+    },
+    staleTime: Infinity,
   });
 }
 
-/**
- * Hook to fetch a single activity by ID
- */
 export function useActivity(id: string) {
+  const queryClient = useQueryClient();
+
   return useQuery({
     queryKey: activityKeys.detail(id),
-    queryFn: () => fetchActivity(id),
+    queryFn: (): MockActivity | null => {
+      const raw =
+        queryClient.getQueryData<MockActivity[]>(RAW_ACTIVITIES_KEY) ?? [];
+      return raw.find((a) => a.id === id) ?? null;
+    },
     enabled: !!id,
-    staleTime: 30000,
+    staleTime: Infinity,
   });
 }
 
-/**
- * Hook to fetch activities for a specific client
- */
 export function useClientActivities(clientName: string) {
-  return useQuery({
-    queryKey: activityKeys.byClient(clientName),
-    queryFn: () => fetchActivitiesByClient(clientName),
-    enabled: !!clientName,
-    staleTime: 30000,
-    refetchInterval: 10000,
-  });
+  return useActivities({ clientName });
 }
 
-/**
- * Hook to fetch activities by type
- */
 export function useActivitiesByType(type: ActivityType) {
-  return useQuery({
-    queryKey: activityKeys.byType(type),
-    queryFn: () => fetchActivitiesByType(type),
-    enabled: !!type,
-    staleTime: 30000,
-  });
+  return useActivities({ type });
 }
 
-/**
- * Hook to fetch recent activities with limit
- */
-export function useRecentActivities(limit: number = 10) {
-  return useQuery({
-    queryKey: activityKeys.list({ limit }),
-    queryFn: () => fetchRecentActivities(limit),
-    staleTime: 20000, // Shorter stale time for recent activities
-    refetchInterval: 5000, // More frequent updates for recent items
-  });
+export function useRecentActivities(limit = 10) {
+  return useActivities({ limit });
 }
 
-/**
- * Hook to get activity statistics
- */
 export function useActivityStats() {
   const { data: activities } = useActivities();
 
   const stats = {
-    total: activities?.length || 0,
+    total: activities?.length ?? 0,
     byType: {} as Record<ActivityType, number>,
     recentCount: 0,
     lastActivity: activities?.[0]?.timestamp,
   };
 
   if (activities) {
-    // Count by type
-    activities.forEach((activity) => {
-      stats.byType[activity.type] = (stats.byType[activity.type] || 0) + 1;
+    activities.forEach((a) => {
+      stats.byType[a.type] = (stats.byType[a.type] ?? 0) + 1;
     });
 
-    // Count recent (last hour)
     const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
     stats.recentCount = activities.filter(
       (a) => a.timestamp >= oneHourAgo,
@@ -223,22 +324,16 @@ export function useActivityStats() {
   return stats;
 }
 
-/**
- * Compound hook that provides all activity operations
- */
 export function useActivityManagement(filters?: ActivityFilters) {
   const activitiesQuery = useActivities(filters);
   const stats = useActivityStats();
 
   return {
-    // Query state
-    activities: activitiesQuery.data || [],
+    activities: activitiesQuery.data ?? [],
     isLoading: activitiesQuery.isLoading,
     isError: activitiesQuery.isError,
     error: activitiesQuery.error,
     refetch: activitiesQuery.refetch,
-
-    // Statistics
     stats,
   };
 }

@@ -5,9 +5,10 @@ import { StatusBar } from "@/components/status-bar";
 import { ThemeProvider } from "@/components/theme-provider";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Toaster } from "@/components/ui/sonner";
-import { trpc } from "@/utils/trpc";
+import { useActivityEventSubscription } from "@/hooks/use-activities";
+import { useMessageEventSubscription } from "@/hooks/use-messages";
+import { useWaStatus } from "@/hooks/use-whatsapp-state";
 import type { QueryClient } from "@tanstack/react-query";
-import { useQuery } from "@tanstack/react-query";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import {
   HeadContent,
@@ -15,11 +16,9 @@ import {
   createRootRouteWithContext,
   useRouterState,
 } from "@tanstack/react-router";
-// import { TanStackRouterDevtools } from "@tanstack/react-router-devtools";
 import "../index.css";
 
 export interface RouterAppContext {
-  trpc: typeof trpc;
   queryClient: QueryClient;
 }
 
@@ -50,14 +49,19 @@ function RootComponent() {
     select: (s) => s.isLoading,
   });
 
-  const { isLoading, isError } = useQuery(
-    trpc.healthCheck.queryOptions(undefined, {
-      refetchInterval: 30000,
-      retry: false,
-    }),
-  );
+  // Derive server status from the live WhatsApp connection state.
+  const { data: waStatus, isLoading: isLoadingWa } = useWaStatus();
 
-  const serverStatus = isLoading ? "checking" : isError ? "offline" : "online";
+  const serverStatus = isLoadingWa
+    ? "checking"
+    : waStatus?.connected
+      ? "online"
+      : "offline";
+
+  // Start accumulating WhatsApp events into the query cache for the
+  // entire lifetime of the app. These hooks are idempotent.
+  useMessageEventSubscription();
+  useActivityEventSubscription();
 
   return (
     <>

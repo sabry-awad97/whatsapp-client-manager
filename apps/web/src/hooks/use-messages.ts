@@ -1,32 +1,47 @@
 /**
- * Custom Hook for Message Management with TanStack Query
+ * Message Management Hook — live WhatsApp backend
  *
- * Provides CRUD operations for WhatsApp messages with optimistic updates,
- * real-time status simulation, and automatic refetching.
+ * Incoming messages are accumulated in the TanStack Query cache via the
+ * `whatsapp:message` Tauri event. Outbound messages go through
+ * `wa_send_text_message`.
+ *
+ * The `Message` / `MessageStatus` shapes are kept compatible with the old
+ * mock-based hook so the rest of the UI needs no changes.
  */
 
-import { type Message, type MessageStatus } from "@/domain/mocks";
-import { mockMessages } from "@/domain/mocks/mock-data";
+import * as wa from "@/lib/whatsapp/client";
+import type { MessageEvent } from "@/lib/whatsapp/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 
 // ============================================================================
-// QUERY KEYS
+// TYPES  (kept compatible with the old mock shape)
 // ============================================================================
 
-export const messageKeys = {
-  all: ["messages"] as const,
-  lists: () => [...messageKeys.all, "list"] as const,
-  list: (filters?: MessageFilters) =>
-    [...messageKeys.lists(), filters] as const,
-  details: () => [...messageKeys.all, "detail"] as const,
-  detail: (id: string) => [...messageKeys.details(), id] as const,
-  byClient: (clientId: string) =>
-    [...messageKeys.all, "client", clientId] as const,
-};
+export type MessageStatus =
+  | "pending"
+  | "sent"
+  | "delivered"
+  | "read"
+  | "failed";
 
-// ============================================================================
-// TYPES
-// ============================================================================
+export interface Message {
+  id: string;
+  clientId: string;
+  recipient: string;
+  content: string;
+  status: MessageStatus;
+  sentAt: Date;
+  deliveredAt?: Date;
+  readAt?: Date;
+  templateId?: string;
+  error?: string;
+  // Extra fields from the live backend (not in the mock shape, but harmless).
+  fromMe?: boolean;
+  sender?: string;
+  isGroup?: boolean;
+  pushName?: string | null;
+}
 
 export interface MessageFilters {
   clientId?: string;
@@ -52,312 +67,270 @@ export interface UpdateMessageStatusInput {
 }
 
 // ============================================================================
-// MOCK DATA STORE (In-memory for demo)
+// QUERY KEYS
 // ============================================================================
 
+export const messageKeys = {
+  all: ["messages"] as const,
+  lists: () => [...messageKeys.all, "list"] as const,
+  list: (filters?: MessageFilters) =>
+    [...messageKeys.lists(), filters] as const,
+  details: () => [...messageKeys.all, "detail"] as const,
+  detail: (id: string) => [...messageKeys.details(), id] as const,
+  byClient: (clientId: string) =>
+    [...messageKeys.all, "client", clientId] as const,
+};
+
+// Internal raw cache key — the full unfiltered list lives here.
+const RAW_MESSAGES_KEY = ["messages", "__raw"] as const;
+
 // ============================================================================
-// API SIMULATION FUNCTIONS
+// HELPERS
 // ============================================================================
 
-/**
- * Simulates fetching messages from API
- */
-async function fetchMessages(filters?: MessageFilters): Promise<Message[]> {
-  await new Promise((resolve) => setTimeout(resolve, 300));
+function waEventToMessage(event: MessageEvent): Message {
+  return {
+    id: event.id,
+    clientId: "primary",
+    recipient: event.chat,
+    content: event.text ?? event.caption ?? "",
+    status: event.fromMe ? "sent" : "delivered",
+    sentAt: new Date(event.timestampMs),
+    fromMe: event.fromMe,
+    sender: event.sender,
+    isGroup: event.isGroup,
+    pushName: event.pushName,
+  };
+}
 
-  let messages = mockMessages;
+function applyFilters(
+  messages: Message[],
+  filters?: MessageFilters,
+): Message[] {
+  let result = messages;
 
-  // Apply filters
   if (filters?.clientId) {
-    messages = messages.filter((m) => m.clientId === filters.clientId);
+    result = result.filter((m) => m.clientId === filters.clientId);
   }
-
   if (filters?.status) {
-    messages = messages.filter((m) => m.status === filters.status);
+    result = result.filter((m) => m.status === filters.status);
   }
-
   if (filters?.recipient) {
-    const recipient = filters.recipient;
-    messages = messages.filter((m) => m.recipient.includes(recipient));
+    const r = filters.recipient;
+    result = result.filter((m) => m.recipient.includes(r));
   }
-
   if (filters?.dateFrom) {
-    const dateFrom = filters.dateFrom;
-    messages = messages.filter((m) => m.sentAt >= dateFrom);
+    const from = filters.dateFrom;
+    result = result.filter((m) => m.sentAt >= from);
   }
-
   if (filters?.dateTo) {
-    const dateTo = filters.dateTo;
-    messages = messages.filter((m) => m.sentAt <= dateTo);
+    const to = filters.dateTo;
+    result = result.filter((m) => m.sentAt <= to);
   }
 
-  // Sort by most recent first
-  return messages.sort((a, b) => b.sentAt.getTime() - a.sentAt.getTime());
-}
-
-/**
- * Simulates fetching a single message
- */
-async function fetchMessage(id: string): Promise<Message | null> {
-  await new Promise((resolve) => setTimeout(resolve, 200));
-  return mockMessages.find((m) => m.id === id) || null;
-}
-
-/**
- * Simulates sending a message
- */
-async function sendMessage(input: SendMessageInput): Promise<Message> {
-  await new Promise((resolve) => setTimeout(resolve, 500));
-
-  const newMessage: Message = {
-    id: `msg-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
-    clientId: input.clientId,
-    recipient: input.recipient,
-    content: input.content,
-    status: "pending",
-    sentAt: new Date(),
-    ...(input.templateId && { templateId: input.templateId }),
-  };
-
-  mockMessages.push(newMessage);
-
-  // Simulate status progression
-  simulateMessageStatusProgression(newMessage.id);
-
-  return newMessage;
-}
-
-/**
- * Simulates message status progression (pending -> sent -> delivered -> read)
- */
-function simulateMessageStatusProgression(messageId: string) {
-  // Update to "sent" after 1 second
-  setTimeout(() => {
-    const message = mockMessages.find((m) => m.id === messageId);
-    if (message && message.status === "pending") {
-      message.status = "sent";
-    }
-  }, 1000);
-
-  // Update to "delivered" after 2 seconds
-  setTimeout(() => {
-    const message = mockMessages.find((m) => m.id === messageId);
-    if (message && message.status === "sent") {
-      message.status = "delivered";
-      message.deliveredAt = new Date();
-    }
-  }, 2000);
-
-  // Randomly update to "read" after 5 seconds (70% chance)
-  setTimeout(() => {
-    const message = mockMessages.find((m) => m.id === messageId);
-    if (message && message.status === "delivered" && Math.random() > 0.3) {
-      message.status = "read";
-      message.readAt = new Date();
-    }
-  }, 5000);
-}
-
-/**
- * Simulates updating message status
- */
-async function updateMessageStatus(
-  input: UpdateMessageStatusInput,
-): Promise<Message> {
-  await new Promise((resolve) => setTimeout(resolve, 300));
-
-  const message = mockMessages.find((m) => m.id === input.id);
-
-  if (!message) {
-    throw new Error(`Message with id ${input.id} not found`);
-  }
-
-  const updatedMessage: Message = {
-    ...message,
-    status: input.status,
-    ...(input.deliveredAt && { deliveredAt: input.deliveredAt }),
-    ...(input.readAt && { readAt: input.readAt }),
-    ...(input.error && { error: input.error }),
-  };
-
-  const index = mockMessages.findIndex((m) => m.id === input.id);
-  mockMessages[index] = updatedMessage;
-
-  return updatedMessage;
-}
-
-/**
- * Simulates deleting a message
- */
-async function deleteMessage(id: string): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  const index = mockMessages.findIndex((m) => m.id === id);
-  if (index !== -1) {
-    mockMessages.splice(index, 1);
-  }
+  return result.sort((a, b) => b.sentAt.getTime() - a.sentAt.getTime());
 }
 
 // ============================================================================
-// CUSTOM HOOKS
+// EVENT SUBSCRIPTION
 // ============================================================================
 
 /**
- * Hook to fetch messages with optional filters
+ * Subscribe to `whatsapp:message` and `whatsapp:receipt` events and
+ * accumulate them into the query cache. Call once near the root of the
+ * component tree (e.g. in `__root.tsx`).
+ */
+export function useMessageEventSubscription() {
+  const queryClient = useQueryClient();
+
+  useEffect(() => {
+    const unlisteners: Array<() => void> = [];
+
+    // Incoming / outgoing messages.
+    wa.onMessage((event: MessageEvent) => {
+      const newMessage = waEventToMessage(event);
+
+      queryClient.setQueryData<Message[]>(RAW_MESSAGES_KEY, (prev = []) => {
+        if (prev.some((m) => m.id === newMessage.id)) return prev;
+        return [newMessage, ...prev];
+      });
+
+      queryClient.invalidateQueries({ queryKey: messageKeys.lists() });
+    }).then((fn) => unlisteners.push(fn));
+
+    // Read / delivery receipts.
+    wa.onReceipt((receipt) => {
+      const ids: string[] = (receipt as any).messageIds ?? [];
+      const kind: string = (receipt as any).type ?? (receipt as any).kind ?? "";
+
+      if (ids.length === 0) return;
+
+      queryClient.setQueryData<Message[]>(RAW_MESSAGES_KEY, (prev = []) =>
+        prev.map((m) => {
+          if (!ids.includes(m.id)) return m;
+          if (kind === "read")
+            return {
+              ...m,
+              status: "read" as MessageStatus,
+              readAt: new Date(),
+            };
+          if (kind === "delivery")
+            return {
+              ...m,
+              status: "delivered" as MessageStatus,
+              deliveredAt: new Date(),
+            };
+          return m;
+        }),
+      );
+
+      queryClient.invalidateQueries({ queryKey: messageKeys.lists() });
+    });
+
+    return () => {
+      unlisteners.forEach((fn) => fn());
+    };
+  }, [queryClient]);
+}
+
+// ============================================================================
+// HOOKS
+// ============================================================================
+
+/**
+ * Returns messages from the in-memory cache, optionally filtered.
+ * The cache is populated by `useMessageEventSubscription`.
  */
 export function useMessages(filters?: MessageFilters) {
+  const queryClient = useQueryClient();
+
   return useQuery({
     queryKey: messageKeys.list(filters),
-    queryFn: () => fetchMessages(filters),
-    staleTime: 10000, // Consider data fresh for 10 seconds
-    gcTime: 5 * 60 * 1000, // Keep in cache for 5 minutes
-    refetchInterval: 5000, // Auto-refetch every 5 seconds for real-time updates
+    queryFn: (): Message[] => {
+      const raw = queryClient.getQueryData<Message[]>(RAW_MESSAGES_KEY) ?? [];
+      return applyFilters(raw, filters);
+    },
+    // Never mark stale — updates come from events, not polling.
+    staleTime: Infinity,
   });
 }
 
 /**
- * Hook to fetch messages for a specific client
+ * Returns messages for a specific client (always "primary" in single-account mode).
  */
 export function useClientMessages(clientId: string) {
   return useMessages({ clientId });
 }
 
 /**
- * Hook to fetch a single message by ID
+ * Returns a single message by ID from the cache.
  */
 export function useMessage(id: string) {
+  const queryClient = useQueryClient();
+
   return useQuery({
     queryKey: messageKeys.detail(id),
-    queryFn: () => fetchMessage(id),
+    queryFn: (): Message | null => {
+      const raw = queryClient.getQueryData<Message[]>(RAW_MESSAGES_KEY) ?? [];
+      return raw.find((m) => m.id === id) ?? null;
+    },
     enabled: !!id,
-    staleTime: 10000,
+    staleTime: Infinity,
   });
 }
 
 /**
- * Hook to send a message with optimistic updates
+ * Send a text message via the Tauri backend.
  */
 export function useSendMessage() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: sendMessage,
+    mutationFn: async (input: SendMessageInput): Promise<Message> => {
+      const sent = await wa.sendText(input.recipient, input.content);
+      return {
+        id: sent.messageId,
+        clientId: "primary",
+        recipient: sent.chatJid,
+        content: input.content,
+        status: "sent",
+        sentAt: new Date(),
+        fromMe: true,
+        ...(input.templateId && { templateId: input.templateId }),
+      };
+    },
     onMutate: async (input) => {
-      // Cancel outgoing refetches
       await queryClient.cancelQueries({ queryKey: messageKeys.lists() });
 
-      // Create optimistic message
-      const optimisticMessage: Message = {
+      const optimistic: Message = {
         id: `temp-${Date.now()}`,
-        clientId: input.clientId,
+        clientId: "primary",
         recipient: input.recipient,
         content: input.content,
         status: "pending",
         sentAt: new Date(),
-        ...(input.templateId && { templateId: input.templateId }),
+        fromMe: true,
       };
 
-      // Snapshot previous messages
-      const previousMessages = queryClient.getQueryData<Message[]>(
-        messageKeys.list({ clientId: input.clientId }),
+      queryClient.setQueryData<Message[]>(RAW_MESSAGES_KEY, (prev = []) => [
+        optimistic,
+        ...prev,
+      ]);
+
+      return { optimisticId: optimistic.id };
+    },
+    onSuccess: (newMessage, _input, context) => {
+      queryClient.setQueryData<Message[]>(RAW_MESSAGES_KEY, (prev = []) =>
+        prev.map((m) => (m.id === context?.optimisticId ? newMessage : m)),
       );
-
-      // Optimistically add message
-      if (previousMessages) {
-        queryClient.setQueryData<Message[]>(
-          messageKeys.list({ clientId: input.clientId }),
-          [optimisticMessage, ...previousMessages],
-        );
-      }
-
-      return { previousMessages, optimisticMessage };
+      queryClient.invalidateQueries({ queryKey: messageKeys.lists() });
     },
-    onSuccess: (newMessage, input) => {
-      // Replace optimistic message with real one
-      queryClient.setQueryData<Message[]>(
-        messageKeys.list({ clientId: input.clientId }),
-        (old) => {
-          if (!old) return [newMessage];
-          return old.map((m) => (m.id.startsWith("temp-") ? newMessage : m));
-        },
+    onError: (_error, _input, context) => {
+      queryClient.setQueryData<Message[]>(RAW_MESSAGES_KEY, (prev = []) =>
+        prev.map((m) =>
+          m.id === context?.optimisticId
+            ? { ...m, status: "failed" as MessageStatus }
+            : m,
+        ),
       );
-
-      // Set individual message in cache
-      queryClient.setQueryData(messageKeys.detail(newMessage.id), newMessage);
-    },
-    onError: (error, input, context) => {
-      // Rollback on error
-      if (context?.previousMessages) {
-        queryClient.setQueryData(
-          messageKeys.list({ clientId: input.clientId }),
-          context.previousMessages,
-        );
-      }
-      console.error("Failed to send message:", error);
-    },
-    onSettled: (data, error, input) => {
-      // Refetch to ensure consistency
       queryClient.invalidateQueries({ queryKey: messageKeys.lists() });
     },
   });
 }
 
 /**
- * Hook to update message status
+ * Update a message's status in the local cache (e.g. after a receipt).
  */
 export function useUpdateMessageStatus() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: updateMessageStatus,
-    onSuccess: (updatedMessage) => {
-      // Update message in cache
-      queryClient.setQueryData(
-        messageKeys.detail(updatedMessage.id),
-        updatedMessage,
-      );
-
-      // Invalidate lists to refetch
-      queryClient.invalidateQueries({ queryKey: messageKeys.lists() });
+    mutationFn: async (input: UpdateMessageStatusInput): Promise<Message> => {
+      const raw = queryClient.getQueryData<Message[]>(RAW_MESSAGES_KEY) ?? [];
+      const existing = raw.find((m) => m.id === input.id);
+      if (!existing) throw new Error(`Message ${input.id} not found in cache`);
+      return { ...existing, ...input };
     },
-    onError: (error) => {
-      console.error("Failed to update message status:", error);
+    onSuccess: (updated) => {
+      queryClient.setQueryData<Message[]>(RAW_MESSAGES_KEY, (prev = []) =>
+        prev.map((m) => (m.id === updated.id ? updated : m)),
+      );
+      queryClient.invalidateQueries({ queryKey: messageKeys.lists() });
     },
   });
 }
 
 /**
- * Hook to delete a message
+ * Remove a message from the local cache.
  */
 export function useDeleteMessage() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: deleteMessage,
-    onMutate: async (messageId) => {
-      // Cancel queries
-      await queryClient.cancelQueries({ queryKey: messageKeys.lists() });
-
-      // Snapshot
-      const previousMessages = queryClient.getQueryData<Message[]>(
-        messageKeys.lists(),
+    mutationFn: async (id: string): Promise<void> => {
+      queryClient.setQueryData<Message[]>(RAW_MESSAGES_KEY, (prev = []) =>
+        prev.filter((m) => m.id !== id),
       );
-
-      // Optimistically remove
-      if (previousMessages) {
-        queryClient.setQueryData<Message[]>(
-          messageKeys.lists(),
-          previousMessages.filter((m) => m.id !== messageId),
-        );
-      }
-
-      return { previousMessages };
-    },
-    onError: (error, messageId, context) => {
-      // Rollback
-      if (context?.previousMessages) {
-        queryClient.setQueryData(messageKeys.lists(), context.previousMessages);
-      }
-      console.error("Failed to delete message:", error);
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: messageKeys.lists() });
@@ -366,7 +339,7 @@ export function useDeleteMessage() {
 }
 
 /**
- * Compound hook that provides all message operations
+ * Compound hook — same surface as the old mock version.
  */
 export function useMessageManagement(filters?: MessageFilters) {
   const messagesQuery = useMessages(filters);
@@ -375,14 +348,12 @@ export function useMessageManagement(filters?: MessageFilters) {
   const deleteMutation = useDeleteMessage();
 
   return {
-    // Query state
-    messages: messagesQuery.data || [],
+    messages: messagesQuery.data ?? [],
     isLoading: messagesQuery.isLoading,
     isError: messagesQuery.isError,
     error: messagesQuery.error,
     refetch: messagesQuery.refetch,
 
-    // Mutations
     sendMessage: sendMutation.mutate,
     sendMessageAsync: sendMutation.mutateAsync,
     isSending: sendMutation.isPending,
